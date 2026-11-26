@@ -306,17 +306,17 @@ function active(acc,e,sw){const p=acc.params;if(acc.switch&&(sw||e>=switchAt(acc
 /* destinazione di un prelievo: 'cash' = conto corrente, 'out' = fuori dalla cassa (società/altro), oppure id di un progetto */
 const wdest=(acc,k)=>acc.wDest&&acc.wDest[k]||acc.defaultDest||'cash';
 function simulate(acc,from,eq,o={}){
-  const rows=[],W=acc.withdrawals||{},hits={};let e=eq,sw=false,phase=false,pend=0,pdest=null,closed=null;
+  const rows=[],W=acc.withdrawals||{},hits={};let pfrom=[],e=eq,sw=false,phase=false,pend=0,pdest=null,closed=null;
   for(const g of acc.goals||[])if(num(g.amount)>0&&eq>=num(g.amount))hits[g.id]=from;
   for(let k=from,i=0;k<=acc.end&&i<4000;k=add(k,1),i++){
-    if(num(W[k])){pend+=num(W[k]);pdest=wdest(acc,k)}
+    if(num(W[k])){pend+=num(W[k]);pdest=wdest(acc,k);pfrom.push({k,a:num(W[k])})}
     if(!isTrading(k,acc))continue;
     const a=active(acc,e,sw);sw=a.sw;const p=a.p;
     phase=phase||e>=p.threshold;
     const u=units(e,p,a.ins),pts=o.pts!=null?o.pts:(phase?p.target2:p.target);
-    const profit=u.n*a.ins.pointValue*pts,w=pend;pend=0;
+    const profit=u.n*a.ins.pointValue*pts,w=pend,moved=pfrom.filter(x=>x.k!==k);pend=0;pfrom=[];
     const paid=Math.min(w,Math.max(0,e+profit)),fin=e+profit-paid;
-    rows.push({key:k,e,n:u.n,bind:u.bind,inst:a.inst,pts,profit,w,paid,fin,phase,dest:w?pdest:null});
+    rows.push({key:k,e,n:u.n,bind:u.bind,inst:a.inst,pts,profit,w,paid,fin,phase,dest:w?pdest:null,moved});
     phase=phase||fin>=p.threshold;e=fin;
     /* i traguardi non fermano il piano, a meno che il traguardo chieda la chiusura del conto */
     for(const g of acc.goals||[])if(!hits[g.id]&&num(g.amount)>0&&e+paid>=num(g.amount)){hits[g.id]=k;if(g.close)closed=k}
@@ -555,10 +555,10 @@ function tabPiano(acc,st,i){
   if(wi!=null){const s=simulate(acc,st.from,st.eq,{pts:wi});const hs=(acc.goals||[]).map(g=>s.hits[g.id]?`${esc(g.name)} <b>${dy(s.hits[g.id])}</b>`:`${esc(g.name)} non raggiunto`).join(', ');wtxt=`<p class="say">Facendo <b>${fmt(wi,0)} punti</b> ogni seduta da ${dl(st.from)}, al ${dy(acc.end)} avresti <b>${eur(s.last)}</b>${hs?'; traguardi: '+hs:''}. Prelievi non coperti: <b>${eur(sum(s.rows,'w')-sum(s.rows,'paid'))}</b>.</p>`}
   h+=`<section class="card"><h2>E se…?</h2><label class="f" style="max-width:260px">Punti medi al giorno<input data-ui="whatIf" inputmode="decimal" value="${wi!=null?vin(wi):''}" placeholder="es. 30"></label>${wtxt}</section>`;
   let prevW='';
-  h+=`<section class="card"><h2>Progressione giornaliera</h2><p class="note">Scrivi i prelievi direttamente nella tabella e scegli dove vanno: conto corrente, fuori cassa (società) o un progetto. Se cadono in un giorno senza seduta, passano alla seduta successiva. Il pallino magenta segna un traguardo.</p>
-   <div class="scroll"><table><thead><tr><th>Data</th><th>Equity inizio</th><th>Lotti</th><th>Punti</th><th>Risultato</th><th>Prelievo</th><th class="l">Destinazione</th><th>Pagato</th><th>Equity fine</th></tr></thead><tbody>
+  h+=`<section class="card"><h2>Progressione giornaliera</h2><p class="note">Scrivi i prelievi direttamente nella tabella e scegli dove vanno: conto corrente, fuori cassa (società) o un progetto. Se cadono in un giorno senza seduta, passano alla seduta successiva e lo trovi scritto sotto la casella. "Coperto dal piano" è una simulazione: un prelievo diventa reale solo quando lo registri nel Diario. Il pallino magenta segna un traguardo.</p>
+   <div class="scroll"><table><thead><tr><th>Data</th><th>Equity inizio</th><th>Lotti</th><th>Punti</th><th>Risultato</th><th>Prelievo</th><th class="l">Destinazione</th><th>Coperto dal piano</th><th>Equity fine</th></tr></thead><tbody>
    ${r.map(x=>{const mon=add(x.key,-((D(x.key).getUTCDay()+6)%7));const sep=prevW&&mon!==prevW;prevW=mon;const wv=num(acc.withdrawals[x.key]),hit=gl.find(g=>g.k===x.key);
-     return`<tr class="${sep?'sep':''} ${x.key<st.t?'muted':''}"><td>${ds(x.key)}${acc.switch?` <span class="tag">${x.inst}</span>`:''}${hit?` <span class="tag" style="background:var(--brand);color:#fff">● ${esc(hit.g.name)}</span>`:''}</td><td>${eur(x.e)}</td><td>${lots(x.n)}</td><td>${x.pts}</td><td class="gain">${eur(x.profit)}</td><td><input data-w="${x.key}" data-i="${i}" inputmode="decimal" value="${vin(wv)}"></td><td class="l">${wv?destSel(`data-wd="${x.key}" data-i="${i}"`,wdest(acc,x.key)):'<span class="note">—</span>'}</td><td class="${x.paid<x.w-0.005?'bad':''}">${x.paid?eur(x.paid):'—'}</td><td>${eur(x.fin)}</td></tr>`}).join('')}
+     return`<tr class="${sep?'sep':''} ${x.key<st.t?'muted':''}"><td>${ds(x.key)}${acc.switch?` <span class="tag">${x.inst}</span>`:''}${hit?` <span class="tag" style="background:var(--brand);color:#fff">● ${esc(hit.g.name)}</span>`:''}</td><td>${eur(x.e)}</td><td>${lots(x.n)}</td><td>${x.pts}</td><td class="gain">${eur(x.profit)}</td><td><input data-w="${x.key}" data-i="${i}" inputmode="decimal" value="${vin(wv)}">${x.moved&&x.moved.length?`<div class="note" style="margin-top:3px;white-space:normal;max-width:160px;margin-left:auto">${x.moved.map(m=>`+${eur(m.a,0)} dal ${dl(m.k,{day:'numeric',month:'short'})} (borsa chiusa)`).join('<br>')}</div>`:''}</td><td class="l">${wv?destSel(`data-wd="${x.key}" data-i="${i}"`,wdest(acc,x.key)):x.moved&&x.moved.length?`<span class="note">${esc(destLabel(x.dest))}</span>`:'<span class="note">—</span>'}</td><td class="${x.paid<x.w-0.005?'bad':''}">${x.paid?eur(x.paid):'—'}</td><td>${eur(x.fin)}</td></tr>`}).join('')}
    </tbody></table></div>
    <div class="row" style="margin-top:10px"><button class="b sm danger" data-act="clearW" data-i="${i}">Azzera tutti i prelievi</button></div></section>`;
   return h;
