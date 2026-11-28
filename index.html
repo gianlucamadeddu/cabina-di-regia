@@ -122,8 +122,8 @@ button.b.danger{color:var(--bad)}
 .proj.dragging{opacity:.45}
 .proj.dropbefore{box-shadow:0 -3px 0 var(--brand)}.proj.dropafter{box-shadow:0 3px 0 var(--brand)}
 body.dragmode{user-select:none;-webkit-user-select:none;cursor:grabbing}
-.goal{display:grid;grid-template-columns:1fr 1fr auto auto;gap:10px;align-items:end;padding:8px 0;border-bottom:1px solid var(--line)}
-@media(max-width:520px){.goal{grid-template-columns:1fr 1fr}}
+.goal{display:grid;grid-template-columns:1.5fr 1fr 1fr auto auto;gap:10px;align-items:end;padding:8px 0;border-bottom:1px solid var(--line)}
+@media(max-width:520px){.goal{grid-template-columns:1fr 1fr}.goal .chk{grid-column:1}}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--mute);margin-top:6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 svg.chart{width:100%;height:auto;display:block;background:var(--bg);border-radius:12px;font-family:inherit}
@@ -305,19 +305,25 @@ function active(acc,e,sw){const p=acc.params;if(acc.switch&&(sw||e>=switchAt(acc
 /* simulazione giornaliera a punti costanti, interesse composto, prelievi */
 /* destinazione di un prelievo: 'cash' = conto corrente, 'out' = fuori dalla cassa (società/altro), oppure id di un progetto */
 const wdest=(acc,k)=>acc.wDest&&acc.wDest[k]||acc.defaultDest||'cash';
+/* punti al giorno: si parte dal target iniziale; ogni scalino (fase 2 e traguardi con "punti dopo")
+   cambia i punti quando il capitale lo raggiunge, e il cambio resta anche se poi il capitale scende */
+function ptSteps(acc){const p=acc.params,L=[];if(num(p.threshold)>0)L.push({a:num(p.threshold),pts:num(p.target2),name:'fase 2'});
+  for(const g of acc.goals||[])if(num(g.amount)>0&&g.pts!=null&&g.pts!=='')L.push({a:num(g.amount),pts:num(g.pts),name:g.name});
+  return L.sort((x,y)=>x.a-y.a)}
+function stepPts(acc,peak){let pts=num(acc.params.target);for(const s of ptSteps(acc))if(peak>=s.a-1e-9)pts=s.pts;return pts}
 function simulate(acc,from,eq,o={}){
-  const rows=[],W=acc.withdrawals||{},hits={};let pfrom=[],e=eq,sw=false,phase=false,pend=0,pdest=null,closed=null;
+  const rows=[],W=acc.withdrawals||{},hits={};let pfrom=[],e=eq,peak=eq,sw=false,phase=false,pend=0,pdest=null,closed=null;
   for(const g of acc.goals||[])if(num(g.amount)>0&&eq>=num(g.amount))hits[g.id]=from;
   for(let k=from,i=0;k<=acc.end&&i<4000;k=add(k,1),i++){
     if(num(W[k])){pend+=num(W[k]);pdest=wdest(acc,k);pfrom.push({k,a:num(W[k])})}
     if(!isTrading(k,acc))continue;
     const a=active(acc,e,sw);sw=a.sw;const p=a.p;
     phase=phase||e>=p.threshold;
-    const u=units(e,p,a.ins),pts=o.pts!=null?o.pts:(phase?p.target2:p.target);
+    peak=Math.max(peak,e);const u=units(e,p,a.ins),pts=o.pts!=null?o.pts:stepPts(acc,peak);
     const profit=u.n*a.ins.pointValue*pts,w=pend,moved=pfrom.filter(x=>x.k!==k);pend=0;pfrom=[];
     const paid=Math.min(w,Math.max(0,e+profit)),fin=e+profit-paid;
     rows.push({key:k,e,n:u.n,bind:u.bind,inst:a.inst,pts,profit,w,paid,fin,phase,dest:w?pdest:null,moved});
-    phase=phase||fin>=p.threshold;e=fin;
+    phase=phase||fin>=p.threshold;peak=Math.max(peak,fin+paid);e=fin;
     /* i traguardi non fermano il piano, a meno che il traguardo chieda la chiusura del conto */
     for(const g of acc.goals||[])if(!hits[g.id]&&num(g.amount)>0&&e+paid>=num(g.amount)){hits[g.id]=k;if(g.close)closed=k}
     if(closed)break;
@@ -336,7 +342,7 @@ function accState(acc){
   const proj=simulate(acc,from,eq);
   const planAt=k=>{let r=null;for(const x of base.rows){if(x.key<=k)r=x;else break}return r?r.fin:acc.initial};
   const a=active(acc,eq,false),u=units(eq,a.p,a.ins);
-  return cache[acc.id]={acc,jr,last,eq,base,proj,planAt,a,u,dev:last?eq-planAt(last.key):null,started:t>=acc.start,t,from};
+  return cache[acc.id]={acc,peak:Math.max(acc.initial,...jr.map(x=>x.fin+num(x.wd))),jr,last,eq,base,proj,planAt,a,u,dev:last?eq-planAt(last.key):null,started:t>=acc.start,t,from};
 }
 
 /* traguardi: raggiunto (reale) o data stimata (proiezione) */
@@ -444,7 +450,7 @@ const bar=(p)=>`<div class="bar"><i style="width:${Math.max(0,Math.min(100,p*100
    PAGINA 1 · OGGI
    ========================================================= */
 function accSentence(st){
-  const{acc,eq,u,a,t}=st,p=a.p,pv=u.n*a.ins.pointValue,stopCost=pv*p.stop,tgt=(eq>=p.threshold?p.target2:p.target),tv=pv*tgt;
+  const{acc,eq,u,a,t}=st,p=a.p,pv=u.n*a.ins.pointValue,stopCost=pv*p.stop,tgt=stepPts(acc,Math.max(eq,st.peak||eq)),tv=pv*tgt;
   let s='';
   if(u.n===0)s+=`Con <b>${eur(eq)}</b> il modello non consente nessun lotto su ${a.inst}: servono almeno <b>${eur(perUnit(p,a.ins))}</b>. `;
   else if(!st.started)s+=`Parte <b>${dl(acc.start)}</b> (tra ${dd(t,acc.start)} giorni) con <b>${eur(acc.initial)}</b>. Il primo giorno potrai aprire <b>${lots(u.n)} lotti</b> su ${a.inst}: uno stop di ${p.stop} punti costa <b class="bad">${eur(stopCost)}</b>, il target di ${tgt} punti vale <b class="gain">${eur(tv)}</b>. `;
@@ -504,7 +510,7 @@ function pageConti(){
 function pageLotti(){
   const acc=S.accounts.find(a=>a.id===UI.cAcc)||S.accounts[0],i=S.accounts.indexOf(acc),st=accState(acc);
   const eq=UI.tryEq!=null?UI.tryEq:st.eq,auto=active(acc,eq,false),insKey=UI.cIns&&S.instruments[UI.cIns]?UI.cIns:auto.inst,ins=INS(insKey),p=acc.params;
-  const u=units(eq,p,ins),pv=u.n*ins.pointValue,stop=pv*p.stop,tgt=eq>=p.threshold?p.target2:p.target,mg=u.n*ins.marginValue,base=perUnit({...p,minOne:false},ins);
+  const u=units(eq,p,ins),pv=u.n*ins.pointValue,stop=pv*p.stop,tgt=stepPts(acc,UI.tryEq!=null?eq:Math.max(eq,st.peak||eq)),mg=u.n*ins.marginValue,base=perUnit({...p,minOne:false},ins);
   const maxL=Math.max(...u.L.map(l=>l.v),1),pc=v=>fmt(eq?v/eq*100:0);
   let h=`<h1>Calcolatore lotti</h1><p class="sub">Scegli conto e strumento, scrivi il capitale: il resto lo calcola da solo.</p>
   <section class="card">
@@ -548,7 +554,7 @@ function pageLotti(){
 function tabPiano(acc,st,i){
   const r=st.base.rows,last=r.at(-1),W=sum(r,'w'),P=sum(r,'paid'),ph2=r.find(x=>x.phase),sw=acc.switch?r.find(x=>x.inst===acc.switch.instrument):null;
   const gl=(acc.goals||[]).map(g=>({g,k:st.base.hits[g.id]})),byDest={};r.filter(x=>x.paid>0).forEach(x=>byDest[x.dest]=(byDest[x.dest]||0)+x.paid);
-  let h=`<section class="card"><h2>Il piano in parole semplici</h2><p class="say">Il piano parte <b>${dy(acc.start)}</b> con <b>${eur(acc.initial)}</b> e ${st.base.closed?`si chiude <b>${dy(st.base.closed)}</b> al traguardo, dopo ${r.length} sedute`:`prosegue fino al <b>${dy(acc.end)}</b>, dove arriva a <b class="gain">${eur(last?.fin??acc.initial)}</b> dopo ${r.length} sedute`}. ${gl.map(x=>x.k?`Traguardo <b>${esc(x.g.name)}</b> (${eur(num(x.g.amount),0)}): <b class="gain">${dy(x.k)}</b>. `:`Traguardo <b>${esc(x.g.name)}</b>: non raggiunto entro la fine del piano. `).join('')}${W?`Prevede <b>${eur(W)}</b> di prelievi${W-P>0.005?`, di cui <b class="bad">${eur(W-P)}</b> non coperti`:', tutti coperti'}: ${Object.entries(byDest).map(([d,v])=>`${eur(v,0)} verso ${esc(destLabel(d))}`).join(', ')}. `:'Non prevede prelievi: quando vorrai, li aggiungi nella tabella e scegli la destinazione. '}${ph2?`Dal ${dy(ph2.key)} si passa alla fase 2 (${acc.params.target2} punti al giorno). `:''}${sw?`Il passaggio al ${acc.switch.instrument} avviene ${dy(sw.key)}. `:''}</p>
+  let h=`<section class="card"><h2>Il piano in parole semplici</h2><p class="say">Il piano parte <b>${dy(acc.start)}</b> con <b>${eur(acc.initial)}</b> e ${st.base.closed?`si chiude <b>${dy(st.base.closed)}</b> al traguardo, dopo ${r.length} sedute`:`prosegue fino al <b>${dy(acc.end)}</b>, dove arriva a <b class="gain">${eur(last?.fin??acc.initial)}</b> dopo ${r.length} sedute`}. ${gl.map(x=>x.k?`Traguardo <b>${esc(x.g.name)}</b> (${eur(num(x.g.amount),0)}): <b class="gain">${dy(x.k)}</b>. `:`Traguardo <b>${esc(x.g.name)}</b>: non raggiunto entro la fine del piano. `).join('')}${W?`Prevede <b>${eur(W)}</b> di prelievi${W-P>0.005?`, di cui <b class="bad">${eur(W-P)}</b> non coperti`:', tutti coperti'}: ${Object.entries(byDest).map(([d,v])=>`${eur(v,0)} verso ${esc(destLabel(d))}`).join(', ')}. `:'Non prevede prelievi: quando vorrai, li aggiungi nella tabella e scegli la destinazione. '}${r.filter((x,j)=>j>0&&x.pts!==r[j-1].pts).map(x=>`Dal ${dy(x.key)} si passa a <b>${x.pts} punti</b> al giorno. `).join('')}${sw?`Il passaggio al ${acc.switch.instrument} avviene ${dy(sw.key)}. `:''}</p>
    <p class="note">Simulazione a punti netti costanti, solo giorni feriali, escluse pause e festività. Non è una previsione di rendimento. I traguardi non fermano il piano.</p>
    ${chart([{n:'Piano',c:'var(--plan)',d:r.map(x=>({k:x.key,v:x.fin}))},{n:'Reale',c:'var(--gain)',w:3,d:st.jr.length?[{k:acc.start,v:acc.initial},...st.jr.map(x=>({k:x.key,v:x.fin}))]:[]},{n:'Proiezione da oggi',c:'var(--proj)',dash:true,d:st.jr.length?st.proj.rows.map(x=>({k:x.key,v:x.fin})):[]}],{mark:st.t,hlines:(acc.goals||[]).filter(g=>num(g.amount)>0).map(g=>({v:num(g.amount),l:g.name})),points:gl.filter(x=>x.k).map(x=>({k:x.k,v:(r.find(y=>y.key===x.k)||{}).fin||0}))})}</section>`;
   const wi=UI.whatIf;let wtxt='';
@@ -582,7 +588,7 @@ function tabDiario(acc,st,i){
    </tbody></table></div>`:''}</section>`;
   return h;
 }
-function paramFields(base,p){const F=[['target','Target fase 1 (punti/giorno)'],['target2','Target fase 2 (punti/giorno)'],['threshold','Soglia per fase 2 (€)'],['stop','Stop loss (punti)'],['cap','Tetto lotti'],['exposure','Esposizione per punto (% equity)'],['marginLimit','Margine massimo (%)'],['riskLimit','Rischio massimo sullo stop (%)']];
+function paramFields(base,p){const F=[['target','Punti al giorno iniziali'],['target2','Fase 2: punti al giorno'],['threshold','Fase 2: dal capitale (€)'],['stop','Stop loss (punti)'],['cap','Tetto lotti'],['exposure','Esposizione per punto (% equity)'],['marginLimit','Margine massimo (%)'],['riskLimit','Rischio massimo sullo stop (%)']];
   return`<div class="form">${F.map(([k,l])=>`<label class="f">${l}<input data-bind="${base}.${k}" data-type="num" inputmode="decimal" value="${vin(p[k])}"></label>`).join('')}</div>`}
 function tabImposta(acc,st,i){
   const b=`accounts.${i}`;if(!acc.pauses||!acc.pauses.length)acc.pauses=[{from:'',to:''}];
@@ -597,12 +603,12 @@ function tabImposta(acc,st,i){
    <label class="f">Fine pausa (inclusa)<input type="date" data-bind="${b}.pauses.0.to" value="${acc.pauses[0].to||''}"></label></div>
    <label class="f" style="max-width:360px;margin-top:4px">Dove vanno i prelievi, di solito${destSel(`data-bind="${b}.defaultDest"`,acc.defaultDest)}</label>
    <label class="f" style="margin-top:12px">Promemoria in pagina Oggi (lascia vuoto se non serve)<input data-bind="${b}.check" value="${esc(acc.check||'')}"></label></section>
-   <section class="card"><h2>Traguardi</h2><p class="note">Il piano prosegue anche dopo un traguardo. Spunta "chiudi" solo se, raggiunto quel traguardo, vuoi fermare il conto.</p>
-   ${(acc.goals||[]).map((g,gi)=>`<div class="goal"><label class="f">Nome<input data-bind="${b}.goals.${gi}.name" value="${esc(g.name)}"></label><label class="f">Importo (€)<input data-bind="${b}.goals.${gi}.amount" data-type="num" inputmode="decimal" value="${vin(g.amount)}"></label><label class="chk" style="padding-bottom:12px"><input type="checkbox" data-bind="${b}.goals.${gi}.close" data-type="bool" ${g.close?'checked':''}>chiudi</label><button class="b sm danger" style="margin-bottom:8px" data-act="delGoal" data-i="${i}" data-j="${gi}">✕</button></div>`).join('')||'<p class="note">Nessun traguardo.</p>'}
+   <section class="card"><h2>Traguardi</h2><p class="note">Il piano prosegue anche dopo un traguardo. In <b>Punti/giorno dopo</b> scrivi i punti da fare una volta raggiunto quel traguardo (vuoto = restano quelli di prima): puoi avere un cambio di punti per ogni traguardo. Spunta "chiudi" solo se, raggiunto quel traguardo, vuoi fermare il conto.</p>
+   ${(acc.goals||[]).map((g,gi)=>`<div class="goal"><label class="f">Nome<input data-bind="${b}.goals.${gi}.name" value="${esc(g.name)}"></label><label class="f">Importo (€)<input data-bind="${b}.goals.${gi}.amount" data-type="num" inputmode="decimal" value="${vin(g.amount)}"></label><label class="f">Punti/giorno dopo<input data-bind="${b}.goals.${gi}.pts" data-type="numopt" inputmode="decimal" placeholder="invariati" value="${g.pts!=null&&g.pts!==''?vin(g.pts):''}"></label><label class="chk" style="padding-bottom:12px"><input type="checkbox" data-bind="${b}.goals.${gi}.close" data-type="bool" ${g.close?'checked':''}>chiudi</label><button class="b sm danger" style="margin-bottom:8px" data-act="delGoal" data-i="${i}" data-j="${gi}">✕</button></div>`).join('')||'<p class="note">Nessun traguardo.</p>'}
    <button class="b" style="margin-top:10px" data-act="addGoal" data-i="${i}">+ Aggiungi traguardo</button></section>
    <section class="card"><h2>Strategia</h2>${paramFields(b+'.params',acc.params)}
    <label class="chk"><input type="checkbox" data-bind="${b}.params.minOne" data-type="bool" ${acc.params.minOne?'checked':''}>Apri comunque 0,01 lotti anche se il modello direbbe zero</label>
-   <p class="note">Valore del punto, margine e leva sono dello strumento: si modificano nel calcolatore lotti.</p></section>`;
+   <p class="note">Per cambiare i punti al giorno più di una volta usa i <b>Traguardi</b> qui sopra (campo "Punti/giorno dopo"). Valore del punto, margine e leva sono dello strumento: si modificano nel calcolatore lotti.</p></section>`;
   const opt=sel=>Object.entries(S.instruments).map(([k,x])=>`<option value="${k}" ${k===sel?'selected':''}>${esc(x.name)}</option>`).join('');
   h=h.replace(`<label class="f">Strumento<input data-bind="${b}.instrument" value="${esc(acc.instrument)}"></label>`,`<label class="f">Strumento<select data-bind="${b}.instrument">${opt(acc.instrument)}</select></label>`);
   if(acc.switch)h+=`<section class="card"><h2>Cambio di strumento</h2><div class="form"><label class="f">Passa a<select data-bind="${b}.switch.instrument">${opt(acc.switch.instrument)}</select></label>
@@ -999,7 +1005,7 @@ function render(){
 function setPath(path,val){const ps=path.split('.');let o=S;for(let i=0;i<ps.length-1;i++){if(o[ps[i]]==null)o[ps[i]]={};o=o[ps[i]]}o[ps.at(-1)]=val}
 
 document.addEventListener('change',e=>{const el=e.target;
-  if(el.dataset.bind){const ty=el.dataset.type;setPath(el.dataset.bind,ty==='num'?num(el.value):ty==='bool'?el.checked:el.value);save();render();return}
+  if(el.dataset.bind){const ty=el.dataset.type;setPath(el.dataset.bind,ty==='num'?num(el.value):ty==='numopt'?(el.value.trim()===''?null:num(el.value)):ty==='bool'?el.checked:el.value);save();render();return}
   if(el.dataset.pos!==undefined){const P=S.projects,from=+el.dataset.pos,to=Math.max(0,Math.min(P.length-1,Math.round(num(el.value))-1));if(to!==from){const[x]=P.splice(from,1);P.splice(to,0,x);UI.pOpen=null;save()}render();return}
   if(el.dataset.wd){const acc=S.accounts[+el.dataset.i];acc.wDest[el.dataset.wd]=el.value;for(const m of (el.dataset.moved||'').split(',').filter(Boolean))acc.wDest[m]=el.value;save();render();return}
   if(el.dataset.w){const acc=S.accounts[+el.dataset.i],v=Math.max(0,num(el.value)),k=el.dataset.w,mv=(el.dataset.moved||'').split(',').filter(Boolean);let d=acc.wDest[k];for(const m of mv){if(!d&&acc.wDest[m])d=acc.wDest[m];delete acc.withdrawals[m];delete acc.wDest[m]}if(v){acc.withdrawals[k]=v;if(d)acc.wDest[k]=d}else{delete acc.withdrawals[k];delete acc.wDest[k]}save();render();return}
