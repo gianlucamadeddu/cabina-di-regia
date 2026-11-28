@@ -16,8 +16,8 @@
 <script>try{const t=(JSON.parse(localStorage.getItem("cabina-regia-v1")||"{}").theme)||"auto";document.documentElement.dataset.theme=t==="auto"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):t}catch(e){document.documentElement.dataset.theme="dark"}</script>
 <title>Cabina di Regia</title>
 <style>
-:root,:root[data-theme=dark]{--bg:#0b1724;--panel:#122235;--panel2:#1a2d44;--line:#23384f;--text:#e8eef5;--strong:#ffffff;--mute:#93a6bb;--acc:#6fb3e6;--on-acc:#0b1724;--acc-soft:rgba(111,179,230,.15);--gain:#4ade80;--gain-soft:rgba(74,222,128,.12);--bad:#ff8a5c;--bad-soft:rgba(255,138,92,.1);--warn:#f5b94a;--warn-soft:rgba(245,185,74,.1);--brand:#ea0a5b;--plan:#7d8fa1;--proj:#a5b4fc;--topbg:rgba(11,23,36,.94);color-scheme:dark}
-:root[data-theme=light]{--bg:#f3f6fa;--panel:#ffffff;--panel2:#eaf0f6;--line:#dde5ee;--text:#0f1d2b;--strong:#0b1622;--mute:#5f6f82;--acc:#0f4f7a;--on-acc:#ffffff;--acc-soft:rgba(15,79,122,.1);--gain:#15803d;--gain-soft:rgba(21,128,61,.1);--bad:#d9480f;--bad-soft:rgba(217,72,15,.08);--warn:#b7791f;--warn-soft:rgba(183,121,31,.1);--brand:#ea0a5b;--plan:#94a3b8;--proj:#6366f1;--topbg:rgba(243,246,250,.94);color-scheme:light}
+:root,:root[data-theme=dark]{--bg:#0b1724;--panel:#122235;--panel2:#1a2d44;--line:#23384f;--text:#e8eef5;--strong:#ffffff;--mute:#93a6bb;--acc:#6fb3e6;--on-acc:#0b1724;--acc-soft:rgba(111,179,230,.15);--gain:#4ade80;--gain-soft:rgba(74,222,128,.12);--bad:#ff8a5c;--bad-soft:rgba(255,138,92,.1);--warn:#f5b94a;--warn-soft:rgba(245,185,74,.1);--brand:#ea0a5b;--plan:#7d8fa1;--proj:#a5b4fc;--tax:#c4a7f7;--tax-soft:rgba(196,167,247,.10);--tax-line:rgba(196,167,247,.35);--topbg:rgba(11,23,36,.94);color-scheme:dark}
+:root[data-theme=light]{--bg:#f3f6fa;--panel:#ffffff;--panel2:#eaf0f6;--line:#dde5ee;--text:#0f1d2b;--strong:#0b1622;--mute:#5f6f82;--acc:#0f4f7a;--on-acc:#ffffff;--acc-soft:rgba(15,79,122,.1);--gain:#15803d;--gain-soft:rgba(21,128,61,.1);--bad:#d9480f;--bad-soft:rgba(217,72,15,.08);--warn:#b7791f;--warn-soft:rgba(183,121,31,.1);--brand:#ea0a5b;--plan:#94a3b8;--proj:#6366f1;--tax:#7c3aed;--tax-soft:rgba(124,58,237,.07);--tax-line:rgba(124,58,237,.3);--topbg:rgba(243,246,250,.94);color-scheme:light}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:15.5px/1.55 Montserrat,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;padding-bottom:calc(84px + env(safe-area-inset-bottom));transition:background .2s}
@@ -57,7 +57,7 @@ h3{font-size:14px;margin:0 0 8px;color:var(--mute);font-weight:600}
 .card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px}
 .say{font-size:16px;line-height:1.75;margin:6px 0}
 .say b{color:var(--strong)}
-.gain,.say b.gain{color:var(--gain)}.bad,.say b.bad{color:var(--bad)}.warnc,.say b.warnc{color:var(--warn)}
+.gain,.say b.gain{color:var(--gain)}.taxc{color:var(--tax)}.taxbox{background:var(--tax-soft);border:1px solid var(--tax-line);border-radius:8px;padding:6px 10px;margin:8px 0 4px}.taxbox .l{color:var(--tax);font-weight:600}.taxbox small{display:block;color:var(--tax);opacity:.85;font-size:12px}.bad,.say b.bad{color:var(--bad)}.warnc,.say b.warnc{color:var(--warn)}
 .tag{display:inline-block;font-size:11px;font-weight:500;padding:3px 9px;border-radius:20px;background:var(--panel2);color:var(--mute);white-space:nowrap}
 .tag.acc{background:var(--acc-soft);color:var(--acc)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.gain{background:var(--gain-soft);color:var(--gain)}
 .kgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
@@ -791,6 +791,7 @@ function pageCassa(){
   if(UI.cashTab==='mesi'){
     /* riepilogo mensile: solo totali; i progetti NON sono scalati, così decidi tu quando farli */
     const cu=num(c.cushion),t0=c.startDate>t?c.startDate:t;let m=add(t0,1).slice(0,7),out='';
+    const TW=taxWithdrawals(),rate=num(S.tax.rate)/100;
     const openP=S.projects.filter(p=>!p.done&&p.useCash&&!p.planDate).map(p=>({p,rest:projState(p).rest})).filter(x=>x.rest>0.005);
     const line=(l,v,cl,sg)=>`<div class="l"><span>${l}</span><span class="${cl||''}">${sg||''}${eur(v)}</span></div>`;
     for(let i=0;i<30&&m<=cs.until.slice(0,7);i++){
@@ -798,6 +799,7 @@ function pageCassa(){
       if(ds_.length){
         const start=cs.baseAt(add(ds_[0].k,-1)),endK=ds_.at(-1).k,end=cs.baseAt(endK),ins=ds_.flatMap(d=>d.ins),outs=ds_.flatMap(d=>d.outs);
         const tr=sum(ins.filter(x=>x.src==='acc'),'a'),inn=sum(ins.filter(x=>x.src==='inn'),'a'),fx=sum(outs.filter(x=>x.src==='rec'),'a'),oth=sum(outs.filter(x=>(x.src==='item'&&!x.projId)||x.src==='tax'),'a'),pf=outs.filter(x=>(x.src==='proj'&&x.fixed)||(x.src==='item'&&x.projId));
+        const txM=sum(TW.filter(x=>x.k.slice(0,7)===m),'a')*rate,txY=sum(TW.filter(x=>x.k.slice(0,4)===m.slice(0,4)&&x.k.slice(0,7)<=m),'a')*rate;
         const free=Math.max(0,cs.freeAfter(endK)-cu),fit=openP.filter(x=>x.rest<=free+0.005);
         out+=`<div class="week ${m===t.slice(0,7)?'now':''}"><div class="l"><b style="font-size:15px">${dl(m+'-01',{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase())}</b>${m===t.slice(0,7)?'<span class="tag acc">questo mese</span>':''}</div>
          ${line('Sul conto a inizio mese',start)}
@@ -806,13 +808,15 @@ function pageCassa(){
          ${line('Spese fisse',fx,'bad','−')}
          ${oth?line('Altre uscite (extra e tasse)',oth,'bad','−'):''}${pf.length?line('Progetti: '+pf.map(x=>esc(x.l.replace('Progetto: ',''))).join(', '),sum(pf,'a'),'warnc','−'):''}
          <div class="l tot"><span>Giacenza a fine mese</span><span class="${end<0?'bad':''}">${eur(end)}</span></div>
+         ${txM>0.005||txY>0.005?`<div class="taxbox"><div class="l"><span>Tasse del mese (${num(S.tax.rate)}%)</span><span>${eur(txM)}</span></div><small>Da mettere da parte · nel ${m.slice(0,4)} finora ${eur(txY)}</small></div>`:''}
          <div class="l" style="margin-top:6px"><span><b>Puoi spendere per i progetti</b></span><span class="gain"><b>${eur(free)}</b></span></div>
          <div class="note" style="margin-top:4px">${openP.length&&sum(openP,'rest')<=free+0.005?`<b class="gain">Ci stanno tutti i progetti insieme</b> (${eur(sum(openP,'rest'),0)})`:fit.length?`Ci starebbe, da solo: ${fit.map(x=>`${esc(x.p.name)} (${eur(x.rest,0)})`).join(', ')}`:openP.length?'Nessun progetto ci sta ancora per intero.':''}</div></div>`;
       }
       const d=D(m+'-15');d.setUTCMonth(d.getUTCMonth()+1);m=K(d).slice(0,7);
     }
     h+=`<section class="card"><p class="say">Un riquadro per mese${c.startDate>t?`, dal tuo punto zero (${dy(c.startDate)})`:''} fino al <b>${dy(cs.until)}</b>: prelievi, innesti, spese fisse e giacenza. Sono scalati <b>solo i progetti a cui hai dato una data</b> (o segnato come fatti): quelli senza data no, così vedi quanto avrai davvero e decidi tu quando farli.</p>
-     <p class="say"><b>Puoi spendere per i progetti</b> è la cifra che puoi usare a fine mese senza mai scendere sotto il cuscinetto di ${eur(cu,0)} nei mesi successivi. "Ci starebbe" elenca i progetti che, da soli, rientrano in quella cifra. Attenzione: è una cifra unica, non si somma mese per mese. Se spendi 2.000 € a marzo, nei mesi dopo puoi spendere 2.000 € in meno.</p></section>
+     <p class="say"><b>Puoi spendere per i progetti</b> è la cifra che puoi usare a fine mese senza mai scendere sotto il cuscinetto di ${eur(cu,0)} nei mesi successivi. "Ci starebbe" elenca i progetti che, da soli, rientrano in quella cifra. Attenzione: è una cifra unica, non si somma mese per mese. Se spendi 2.000 € a marzo, nei mesi dopo puoi spendere 2.000 € in meno.</p>
+     <p class="say"><b class="taxc">Tasse del mese</b> è il ${num(S.tax.rate)}% dei prelievi di quel mese da ${S.accounts.filter(a=>S.tax.accounts.includes(a.id)).map(a=>esc(a.name)).join(' e ')}, anche quelli mandati a un progetto o fuori cassa (i giroconti no). È una cifra da mettere da parte: "Puoi spendere" ne tiene già conto, perché il pagamento di giugno è nel previsionale.</p></section>
      <div class="weeks" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${out||'<p class="note">Nessun mese da mostrare.</p>'}</div>`;
   }
   if(UI.cashTab==='movimenti'){
