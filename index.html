@@ -116,6 +116,10 @@ button.b.danger{color:var(--bad)}
 .proj{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
 .proj .n{width:30px;height:30px;border-radius:50%;background:var(--panel2);display:grid;place-items:center;font-size:12.5px;color:var(--mute);font-weight:600}
 .proj.done{opacity:.55}
+.pdate{width:168px;margin-right:6px}.pdate input{height:34px;font-size:13px;padding:4px 8px}.pdate label.f{font-size:11px}
+.pst{font-size:11.5px;line-height:1.3;padding:4px 7px;border-radius:7px;margin-top:4px}
+.pst.ok{background:var(--gain-soft);color:var(--gain)}.pst.no{background:var(--bad-soft);color:var(--bad)}.pst.au{background:var(--panel2);color:var(--mute)}
+@media(max-width:760px){.proj{grid-template-columns:auto 1fr}.proj>.row:last-child{grid-column:1/-1;justify-content:flex-start!important}.pdate{width:100%;margin:0 0 6px}}
 .drag{cursor:grab;color:var(--mute);touch-action:none;padding:8px 4px;display:grid;place-items:center;border-radius:8px;user-select:none;-webkit-user-select:none}
 .drag:hover{background:var(--panel2);color:var(--text)}
 .posin{width:44px;height:34px;padding:4px;text-align:center;font-weight:600;border-radius:50%}
@@ -399,9 +403,10 @@ function cashSim(){
   }
   if(until>add(t,730))until=add(t,730);
   for(const it of c.items){if(it.kind==='in'&&it.dest&&it.dest!=='cash')continue;addEv(it.date,{a:num(it.amount),l:it.kind==='in'?(it.cat||'Innesto')+(it.label?' · '+it.label:''):it.label,t:it.kind,src:it.kind==='in'?'inn':'item'})}
+  for(const p of S.projects)if(p.useCash&&!p.done&&p.planDate&&p.planDate>c.startDate){const r=projState(p).rest;if(r>0.005)addEv(p.planDate,{a:r,l:'Progetto: '+p.name,t:'out',src:'proj',fixed:true,pid:p.id})}
   if(S.tax.inCash)for(const y of taxYears())if(y.payA>0.005)addEv(y.payK,{a:y.payA,l:'Tasse prelievi '+y.y,t:'out',src:'tax',plan:!y.paidE});
   /* i progetti in coda ricevono l'avanzo solo per la parte non già coperta da innesti o prelievi destinati */
-  const queue=S.projects.filter(p=>p.useCash&&!p.done).map(p=>{const ps=projState(p);return{...p,cost:ps.rest}}).filter(p=>p.cost>0.005);
+  const queue=S.projects.filter(p=>p.useCash&&!p.done&&!p.planDate).map(p=>{const ps=projState(p);return{...p,cost:ps.rest}}).filter(p=>p.cost>0.005);
   /* 1° passaggio: saldo senza progetti */
   const funded={},days=[];let bal=num(c.startBalance),neg=null,low=null;
   for(let k=add(c.startDate,1);k<=until;k=add(k,1)){
@@ -762,27 +767,27 @@ function pageCassa(){
   if(UI.cashTab==='mesi'){
     /* riepilogo mensile: solo totali; i progetti NON sono scalati, così decidi tu quando farli */
     const cu=num(c.cushion),t0=c.startDate>t?c.startDate:t;let m=add(t0,1).slice(0,7),out='';
-    const openP=S.projects.filter(p=>!p.done&&p.useCash).map(p=>({p,rest:projState(p).rest})).filter(x=>x.rest>0.005);
+    const openP=S.projects.filter(p=>!p.done&&p.useCash&&!p.planDate).map(p=>({p,rest:projState(p).rest})).filter(x=>x.rest>0.005);
     const line=(l,v,cl,sg)=>`<div class="l"><span>${l}</span><span class="${cl||''}">${sg||''}${eur(v)}</span></div>`;
     for(let i=0;i<30&&m<=cs.until.slice(0,7);i++){
       const ds_=cs.days.filter(d=>d.k.slice(0,7)===m&&d.k>c.startDate&&d.k>t);
       if(ds_.length){
         const start=cs.baseAt(add(ds_[0].k,-1)),endK=ds_.at(-1).k,end=cs.baseAt(endK),ins=ds_.flatMap(d=>d.ins),outs=ds_.flatMap(d=>d.outs);
-        const tr=sum(ins.filter(x=>x.src==='acc'),'a'),inn=sum(ins.filter(x=>x.src==='inn'),'a'),fx=sum(outs.filter(x=>x.src==='rec'),'a'),oth=sum(outs.filter(x=>x.src==='item'||x.src==='tax'),'a');
+        const tr=sum(ins.filter(x=>x.src==='acc'),'a'),inn=sum(ins.filter(x=>x.src==='inn'),'a'),fx=sum(outs.filter(x=>x.src==='rec'),'a'),oth=sum(outs.filter(x=>(x.src==='item'&&!x.projId)||x.src==='tax'),'a'),pf=outs.filter(x=>(x.src==='proj'&&x.fixed)||(x.src==='item'&&x.projId));
         const free=Math.max(0,cs.freeAfter(endK)-cu),fit=openP.filter(x=>x.rest<=free+0.005);
         out+=`<div class="week ${m===t.slice(0,7)?'now':''}"><div class="l"><b style="font-size:15px">${dl(m+'-01',{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase())}</b>${m===t.slice(0,7)?'<span class="tag acc">questo mese</span>':''}</div>
          ${line('Sul conto a inizio mese',start)}
          ${line('Prelievi dal trading',tr,'gain','+')}
          ${inn?line('Innesti',inn,'gain','+'):''}
          ${line('Spese fisse',fx,'bad','−')}
-         ${oth?line('Altre uscite (extra e tasse)',oth,'bad','−'):''}
+         ${oth?line('Altre uscite (extra e tasse)',oth,'bad','−'):''}${pf.length?line('Progetti: '+pf.map(x=>esc(x.l.replace('Progetto: ',''))).join(', '),sum(pf,'a'),'warnc','−'):''}
          <div class="l tot"><span>Giacenza a fine mese</span><span class="${end<0?'bad':''}">${eur(end)}</span></div>
          <div class="l" style="margin-top:6px"><span><b>Puoi spendere per i progetti</b></span><span class="gain"><b>${eur(free)}</b></span></div>
          <div class="note" style="margin-top:4px">${openP.length&&sum(openP,'rest')<=free+0.005?`<b class="gain">Ci stanno tutti i progetti insieme</b> (${eur(sum(openP,'rest'),0)})`:fit.length?`Ci starebbe, da solo: ${fit.map(x=>`${esc(x.p.name)} (${eur(x.rest,0)})`).join(', ')}`:openP.length?'Nessun progetto ci sta ancora per intero.':''}</div></div>`;
       }
       const d=D(m+'-15');d.setUTCMonth(d.getUTCMonth()+1);m=K(d).slice(0,7);
     }
-    h+=`<section class="card"><p class="say">Un riquadro per mese${c.startDate>t?`, dal tuo punto zero (${dy(c.startDate)})`:''} fino al <b>${dy(cs.until)}</b>: prelievi, innesti, spese fisse e giacenza. <b>Qui i progetti non sono scalati</b>: la giacenza è quella che avrai davvero se non spendi per i progetti.</p>
+    h+=`<section class="card"><p class="say">Un riquadro per mese${c.startDate>t?`, dal tuo punto zero (${dy(c.startDate)})`:''} fino al <b>${dy(cs.until)}</b>: prelievi, innesti, spese fisse e giacenza. Sono scalati <b>solo i progetti a cui hai dato una data</b> (o segnato come fatti): quelli senza data no, così vedi quanto avrai davvero e decidi tu quando farli.</p>
      <p class="say"><b>Puoi spendere per i progetti</b> è la cifra che puoi usare a fine mese senza mai scendere sotto il cuscinetto di ${eur(cu,0)} nei mesi successivi. "Ci starebbe" elenca i progetti che, da soli, rientrano in quella cifra. Attenzione: è una cifra unica, non si somma mese per mese. Se spendi 2.000 € a marzo, nei mesi dopo puoi spendere 2.000 € in meno.</p></section>
      <div class="weeks" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${out||'<p class="note">Nessun mese da mostrare.</p>'}</div>`;
   }
@@ -819,7 +824,7 @@ const IMP={alta:3,media:2,bassa:1};
 function fundWith(ids){const saved=S.projects,map=Object.fromEntries(saved.map(p=>[p.id,p]));S.projects=[...ids.map(i=>map[i]),...saved.filter(p=>!ids.includes(p.id))];delete cache._cash;const f={...cashSim().funded};S.projects=saved;delete cache._cash;return f}
 const wantEnd=w=>w?K(new Date(Date.UTC(+w.slice(0,4),+w.slice(5,7),0))):null;
 function advisor(){
-  const P=S.projects.filter(p=>p.useCash&&!p.done&&projState(p).rest>0.005);if(P.length<2)return null;
+  const P=S.projects.filter(p=>p.useCash&&!p.done&&!p.planDate&&projState(p).rest>0.005);if(P.length<2)return null;
   const cur=P.map(p=>p.id),sug=P.slice().sort((a,b)=>{const wa=a.want||'9999',wb=b.want||'9999';if(wa!==wb)return wa.localeCompare(wb);const ia=IMP[a.imp||'media'],ib=IMP[b.imp||'media'];if(ia!==ib)return ib-ia;return num(a.cost)-num(b.cost)}).map(p=>p.id);
   const fc=fundWith(cur),fs=fundWith(sug),same=cur.join()===sug.join(),notes=[];
   for(const p of P){const e=wantEnd(p.want),a=fc[p.id],b=fs[p.id];
@@ -845,18 +850,30 @@ function advisorCard(){
    <p class="note">Imposti importanza e data desiderata da "Modifica" su ogni progetto.</p></section>`;
 }
 
+function fixInfo(p){const cs=cashSim(),cu=num(S.cash.cushion),cost=projState(p).rest,k0=p.planDate,DD=cs.days,t=today();
+  if(k0<=S.cash.startDate||k0<=t)return{past:true,cost};
+  const i0=DD.findIndex(d=>d.k>=k0);if(i0<0)return{beyond:true,cost};
+  let m=Infinity,mk=null;for(let i=i0;i<DD.length;i++)if(DD[i].base<m){m=DD[i].base;mk=DD[i].k}
+  const wo=DD.map(d=>d.base+(d.k>=k0?cost:0)),suf=new Array(wo.length);for(let i=wo.length-1,mm=Infinity;i>=0;i--){mm=Math.min(mm,wo[i]);suf[i]=mm}
+  let first=null;for(let i=0;i<DD.length;i++){if(DD[i].k<=t||DD[i].k<=S.cash.startDate)continue;if(suf[i]-cost>=cu-0.005){first=DD[i].k;break}}
+  return{ok:m>=cu-0.005,free:m-cu,short:cu-m,lowK:mk,first,cost}}
 function pageProgetti(){
   const cs=cashSim(),c=S.cash,t=today(),open=S.projects.filter(p=>!p.done);
-  const when=p=>{const ps=projState(p);if(ps.rest<=0.005)return{k:ps.fullK,how:'coperto da innesti e prelievi destinati'};if(p.useCash&&cs.funded[p.id])return{k:cs.funded[p.id],how:'con l\'avanzo del conto corrente'};
+  const when=p=>{const ps=projState(p);if(p.planDate&&p.useCash&&ps.rest>0.005)return{k:p.planDate,how:'data scelta da te'};if(ps.rest<=0.005)return{k:ps.fullK,how:'coperto da innesti e prelievi destinati'};if(p.useCash&&cs.funded[p.id])return{k:cs.funded[p.id],how:'con l\'avanzo del conto corrente'};
     if(p.acc){const acc=S.accounts.find(a=>a.id===p.acc);if(acc){const st=accState(acc),need=ps.rest,hit0=st.eq>=need?t:(st.proj.rows.find(r=>r.fin>=need)||{}).key,lastC=ps.L.map(x=>x.k).sort().at(-1)||'',hit=hit0&&(lastC>hit0?lastC:hit0);if(hit)return{k:hit,how:`quando ${esc(acc.name)} arriva a ${eur(need,0)} e fai il prelievo`}}}return{k:null}};
   const cashP=open.filter(p=>p.useCash),tot=sum(cashP,p=>projState(p).rest),W=cashP.map(p=>({p,w:when(p)})),miss=W.filter(x=>!x.w.k),lastK=W.map(x=>x.w.k).filter(Boolean).sort().at(-1);
-  let h=`<h1>Progetti</h1><section class="card"><p class="say">Hai <b>${open.length}</b> progetti aperti. Quelli finanziati dal conto corrente valgono ancora <b>${eur(tot)}</b>. ${cashP.length?(miss.length?`Con il piano attuale restano scoperti <b class="bad">${miss.map(x=>esc(x.p.name)).join(', ')}</b> entro ${dy(cs.until)}.`:`Con il piano attuale li copri tutti entro <b class="gain">${dy(lastK)}</b>, senza scendere sotto il cuscinetto di ${eur(c.cushion,0)}.`):''} L'avanzo va al primo della lista, poi al secondo e così via. Per cambiare l'ordine <b>trascina</b> un progetto tenendo premuto ⋮⋮, oppure scrivi la <b>posizione</b> nel numero a sinistra. Un progetto può ricevere anche innesti o prelievi destinati direttamente a lui.</p></section>`;
+  let h=`<h1>Progetti</h1><section class="card"><p class="say">Hai <b>${open.length}</b> progetti aperti. Quelli finanziati dal conto corrente valgono ancora <b>${eur(tot)}</b>. ${cashP.length?(miss.length?`Con il piano attuale restano scoperti <b class="bad">${miss.map(x=>esc(x.p.name)).join(', ')}</b> entro ${dy(cs.until)}.`:`Con il piano attuale li copri tutti entro <b class="gain">${dy(lastK)}</b>, senza scendere sotto il cuscinetto di ${eur(c.cushion,0)}.`):''} Puoi scegliere tu la data di un progetto nel campo <b>La faccio il</b>: l'app ti dice se a quella data i soldi ci sono. I progetti senza data li pianifica l'app: l'avanzo va al primo della lista, poi al secondo e così via. Per cambiare l'ordine <b>trascina</b> un progetto tenendo premuto ⋮⋮, oppure scrivi la <b>posizione</b> nel numero a sinistra. Un progetto può ricevere anche innesti o prelievi destinati direttamente a lui.</p></section>`;
+  const FX=open.filter(p=>p.useCash&&p.planDate&&projState(p).rest>0.005).map(p=>({p,f:fixInfo(p)})),bad=FX.filter(x=>!x.f.ok&&!x.f.past);
+  if(FX.length)h+=`<section class="card"><p class="say">Hai fissato una data per <b>${FX.length}</b> ${FX.length===1?'progetto':'progetti'}, per <b>${eur(sum(FX,x=>x.f.cost))}</b>. ${bad.length?bad.map(x=>`<b class="bad">${esc(x.p.name)} il ${dl(x.p.planDate,{day:'numeric',month:'long'})} non ci sta</b>: ${x.f.beyond?'la data è oltre la previsione':`mancano ${eur(x.f.short,0)} per restare sopra il cuscinetto (il punto più basso è ${dl(x.f.lowK,{day:'numeric',month:'long'})})`}${x.f.first?`; la prima data utile è <b>${dl(x.f.first,{day:'numeric',month:'long',year:'numeric'})}</b>`:''}.`).join(' '):'<b class="gain">Alle date che hai scelto i soldi ci sono per tutti</b>.'} Gli altri progetti, senza data, li pianifica l'app in ordine, dopo i tuoi.</p></section>`;
   h+=advisorCard();
   h+=`<section class="card"><h2>I tuoi progetti</h2>${S.projects.map((p,j)=>{const ps=projState(p),w=p.done?null:when(p),pos=j+1,acc=p.acc&&S.accounts.find(a=>a.id===p.acc);
     return`<div class="proj ${p.done?'done':''}" data-j="${j}"><div class="row" style="gap:6px;flex-wrap:nowrap"><span class="drag" data-drag="${j}" title="Tieni premuto e trascina" aria-label="Trascina"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span><input class="posin" data-pos="${j}" inputmode="numeric" value="${pos}" aria-label="Posizione"></div><div><b>${esc(p.name)}</b> · ${eur(p.cost)} ${p.useCash?'<span class="tag acc">avanzo C/C</span>':''}${p.imp&&p.imp!=='media'?` <span class="tag ${p.imp==='alta'?'warn':''}">importanza ${p.imp}</span>`:''}${p.want?` <span class="tag">entro ${dl(p.want+'-01',{month:'short',year:'numeric'})}</span>`:''}${acc?` <span class="tag">cresce con ${esc(acc.name)}</span>`:''}<br>
-     <span class="note">${p.done?'Fatto ✓':w.k?`Coperto ${dl(w.k,{day:'numeric',month:'long',year:'numeric'})} · ${w.how}`:'Non coperto nell\'orizzonte della proiezione'}${ps.real>0?` · già messi da parte ${eur(ps.real)}`:''}</span>
+     <span class="note">${p.done?`Fatto ✓${p.doneDate?' il '+dl(p.doneDate,{day:'numeric',month:'long',year:'numeric'}):''}${p.doneAmt?' · '+eur(p.doneAmt):''}`:p.planDate&&p.useCash&&projState(p).rest>0.005?(()=>{const f=fixInfo(p);return f.first?`Data scelta da te · prima data utile secondo l'app: ${dl(f.first,{day:'numeric',month:'long',year:'numeric'})}`:'Data scelta da te'})():w.k?`Coperto ${dl(w.k,{day:'numeric',month:'long',year:'numeric'})} · ${w.how}`:'Non coperto nell\'orizzonte della proiezione'}${ps.real>0?` · già messi da parte ${eur(ps.real)}`:''}</span>
      ${!p.done&&ps.real>0?`<div class="bar g" style="max-width:360px"><i style="width:${Math.min(100,ps.real/num(p.cost)*100).toFixed(1)}%"></i></div>`:''}</div>
-     <div class="row"><button class="b sm" data-act="pUp" data-j="${j}" aria-label="Su">↑</button><button class="b sm" data-act="pDown" data-j="${j}" aria-label="Giù">↓</button><button class="b sm" data-act="pOpen" data-j="${j}">Modifica</button><button class="b sm" data-act="pDone" data-j="${j}">${p.done?'Riapri':'Fatto'}</button></div></div>
+     <div class="row" style="justify-content:flex-end">${p.done||!p.useCash?'':`<div class="pdate"><label class="f">La faccio il<input type="date" data-pdate="${j}" value="${p.planDate||''}"></label>${(()=>{if(!p.planDate)return`<div class="pst au">${w&&w.k?`L'app: ${dl(w.k,{day:'numeric',month:'short'})}`:'Decide l\'app'}</div>`;const f=fixInfo(p);if(f.past)return`<div class="pst au">Data passata: tocca Fatto</div>`;if(f.beyond)return`<div class="pst no">Oltre la previsione</div>`;return f.ok?`<div class="pst ok">Sì: restano ${eur(f.free,0)} liberi</div>`:`<div class="pst no">No: mancano ${eur(f.short,0)}${f.first?` · ok dal ${dl(f.first,{day:'numeric',month:'short'})}`:''}</div>`})()}</div>`}<button class="b sm" data-act="pUp" data-j="${j}" aria-label="Su">↑</button><button class="b sm" data-act="pDown" data-j="${j}" aria-label="Giù">↓</button><button class="b sm" data-act="pOpen" data-j="${j}">Modifica</button><button class="b sm" data-act="pDone" data-j="${j}">${p.done?'Riapri':'Fatto'}</button></div></div>
+     ${UI.pDoneJ===j&&!p.done?`<div class="card" style="background:var(--bg);margin:4px 0 12px"><h3 style="margin-top:0">${esc(p.name)}: segna come fatto</h3><p class="note">L'app registra la spesa nel conto corrente (Spese extra) e toglie il progetto dalla pianificazione. Se poi lo riapri, la spesa viene tolta.</p>
+      <div class="form"><label class="f">Quando l'hai pagato (o lo pagherai)<input type="date" id="pdd" value="${p.planDate||t}"></label><label class="f">Quanto hai speso (€)<input id="pda" inputmode="decimal" value="${vin(Math.round(projState(p).rest*100)/100)}"></label></div>
+      <div class="row"><button class="b p" data-act="pDoneOk" data-j="${j}">Conferma</button><button class="b" data-act="pDoneNo">Annulla</button></div></div>`:''}
      ${UI.pOpen===j?`<div class="card" style="background:var(--bg);margin:4px 0 12px"><div class="form"><label class="f">Nome<input data-bind="projects.${j}.name" value="${esc(p.name)}"></label><label class="f">Costo (€)<input data-bind="projects.${j}.cost" data-type="num" inputmode="decimal" value="${vin(p.cost)}"></label><label class="f">Già messi da parte (€)<input data-bind="projects.${j}.saved" data-type="num" inputmode="decimal" value="${vin(p.saved)}"></label>
       <label class="f">Cresce con il conto<select data-bind="projects.${j}.acc"><option value="">— nessuno —</option>${S.accounts.map(a=>`<option value="${a.id}" ${p.acc===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label></div>
       <div class="form"><label class="f">Importanza<select data-bind="projects.${j}.imp">${['alta','media','bassa'].map(x=>`<option value="${x}" ${(p.imp||'media')===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="f">Vorrei farlo entro (facoltativo)<input type="month" data-bind="projects.${j}.want" value="${p.want||''}"></label></div>
@@ -1017,6 +1034,7 @@ function setPath(path,val){const ps=path.split('.');let o=S;for(let i=0;i<ps.len
 document.addEventListener('change',e=>{const el=e.target;
   if(el.dataset.bind){const ty=el.dataset.type;setPath(el.dataset.bind,ty==='num'?num(el.value):ty==='numopt'?(el.value.trim()===''?null:num(el.value)):ty==='bool'?el.checked:el.value);save();render();return}
   if(el.dataset.pos!==undefined){const P=S.projects,from=+el.dataset.pos,to=Math.max(0,Math.min(P.length-1,Math.round(num(el.value))-1));if(to!==from){const[x]=P.splice(from,1);P.splice(to,0,x);UI.pOpen=null;save()}render();return}
+  if(el.dataset.pdate!==undefined){S.projects[+el.dataset.pdate].planDate=el.value;save();render();return}
   if(el.dataset.wd){const acc=S.accounts[+el.dataset.i];acc.wDest[el.dataset.wd]=el.value;for(const m of (el.dataset.moved||'').split(',').filter(Boolean))acc.wDest[m]=el.value;save();render();return}
   if(el.dataset.w){const acc=S.accounts[+el.dataset.i],v=Math.max(0,num(el.value)),k=el.dataset.w,mv=(el.dataset.moved||'').split(',').filter(Boolean);let d=acc.wDest[k];for(const m of mv){if(!d&&acc.wDest[m])d=acc.wDest[m];delete acc.withdrawals[m];delete acc.wDest[m]}if(v){acc.withdrawals[k]=v;if(d)acc.wDest[k]=d}else{delete acc.withdrawals[k];delete acc.wDest[k]}save();render();return}
   if(el.dataset.ui){UI[el.dataset.ui]=el.value.trim()===''?null:el.dataset.str?el.value:num(el.value);render();return}
@@ -1058,7 +1076,9 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
   case'delRec':if(confirm('Eliminare questa spesa fissa?')){S.cash.recurring.splice(j,1);go()}return;
   case'pUp':case'pDown':{const P=S.projects,x=j+(A==='pUp'?-1:1);if(x>=0&&x<P.length){[P[j],P[x]]=[P[x],P[j]];UI.pOpen=null;go()}return}
   case'pOpen':UI.pOpen=UI.pOpen===j?null:j;break;
-  case'pDone':S.projects[j].done=!S.projects[j].done;go();return;
+  case'pDone':{const p=S.projects[j];if(p.done){S.cash.items=S.cash.items.filter(x=>x.id!==p.doneItem);p.done=false;delete p.doneItem;delete p.doneDate;delete p.doneAmt;go()}else{UI.pDoneJ=j;render()}return}
+  case'pDoneNo':UI.pDoneJ=null;break;
+  case'pDoneOk':{const p=S.projects[j],d=document.getElementById('pdd').value,a=num(document.getElementById('pda').value);if(!d||!(a>0)){alert('Scrivi data e importo.');return}const id=uid();S.cash.items.push({id,date:d,label:'Progetto: '+p.name,amount:a,kind:'out',projId:p.id});p.done=true;p.doneItem=id;p.doneDate=d;p.doneAmt=a;p.planDate='';UI.pDoneJ=null;go();return}
   case'pDel':if(confirm('Eliminare il progetto '+S.projects[j].name+'?')){S.projects.splice(j,1);UI.pOpen=null;go()}return;
   case'addProj':{const c=num(pc.value);if(!pn.value.trim()||!c){alert('Scrivi nome e costo.');return}S.projects.push({id:uid(),name:pn.value.trim(),cost:c,useCash:ps.value==='cash',acc:ps.value==='cash'?'':ps.value,saved:0,done:false});go();return}
   case'dAcc':UI.dAcc=b.dataset.id;break;
