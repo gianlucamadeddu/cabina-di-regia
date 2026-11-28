@@ -302,7 +302,10 @@ function units(e,p,ins){const L=limits(e,p,ins);if(!L.length)return{n:0,bind:nul
 function perUnit(p,ins){return Math.max(ins.pointValue*100/p.exposure,ins.marginValue*100/p.marginLimit,p.stop*ins.pointValue*100/p.riskLimit)}
 function bindText(k,p){return{exp:`l'esposizione (ogni punto vale al massimo lo ${fmt(p.exposure,4)}% del capitale)`,mar:`il margine (al massimo il ${fmt(p.marginLimit)}% del capitale impegnato)`,risk:`il rischio sullo stop (al massimo il ${fmt(p.riskLimit)}% del capitale con ${p.stop} punti di stop)`,cap:`il tetto massimo di ${fmt(p.cap)} lotti`}[k]||''}
 
-function isTrading(k,acc){const g=D(k).getUTCDay();if(g===0||g===6)return false;if(S.holidays.includes(k))return false;for(const p of acc.pauses||[])if(p.from&&p.to&&k>=p.from&&k<=p.to)return false;return true}
+/* Pasqua (calendario gregoriano) → Venerdì Santo; calcolato per ogni anno */
+const _gf={};function goodFriday(y){if(_gf[y])return _gf[y];const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;return _gf[y]=add(`${y}-${String(mo).padStart(2,'0')}-${String(da).padStart(2,'0')}`,-2)}
+function autoHol(k){const md=k.slice(5);return md==='01-01'||md==='12-25'||k===goodFriday(+k.slice(0,4))}
+function isTrading(k,acc){const g=D(k).getUTCDay();if(g===0||g===6)return false;if(S.holidays.includes(k)||autoHol(k))return false;for(const p of acc.pauses||[])if(p.from&&p.to&&k>=p.from&&k<=p.to)return false;return true}
 function switchAt(acc){if(!acc.switch)return Infinity;const at=num(acc.switch.at);return at>0?at:perUnit({...acc.params,minOne:false},INS(acc.switch.instrument))}
 function active(acc,e,sw){const p=acc.params;if(acc.switch&&(sw||e>=switchAt(acc)-1e-9))return{p,inst:acc.switch.instrument,ins:INS(acc.switch.instrument),sw:true};return{p,inst:acc.instrument,ins:INS(acc.instrument),sw:false}}
 
@@ -599,7 +602,7 @@ function tabDiario(acc,st,i){
 function paramFields(base,p){const F=[['target','Punti al giorno iniziali'],['target2','Fase 2: punti al giorno'],['threshold','Fase 2: dal capitale (€)'],['stop','Stop loss (punti)'],['cap','Tetto lotti'],['exposure','Esposizione per punto (% equity)'],['marginLimit','Margine massimo (%)'],['riskLimit','Rischio massimo sullo stop (%)']];
   return`<div class="form">${F.map(([k,l])=>`<label class="f">${l}<input data-bind="${base}.${k}" data-type="num" inputmode="decimal" value="${vin(p[k])}"></label>`).join('')}</div>`}
 function tabImposta(acc,st,i){
-  const b=`accounts.${i}`;if(!acc.pauses||!acc.pauses.length)acc.pauses=[{from:'',to:''}];
+  const b=`accounts.${i}`;if(!acc.pauses)acc.pauses=[];
   let h=`<section class="card"><h2>Il conto</h2><div class="form">
    <label class="f">Nome<input data-bind="${b}.name" value="${esc(acc.name)}"></label>
    <label class="f wide">Missione<input data-bind="${b}.role" value="${esc(acc.role)}"></label>
@@ -607,10 +610,12 @@ function tabImposta(acc,st,i){
    <label class="f">Data di inizio<input type="date" data-bind="${b}.start" value="${acc.start}"></label>
    <label class="f">Piano fino al<input type="date" data-bind="${b}.end" value="${acc.end}"></label>
    <label class="f">Strumento<input data-bind="${b}.instrument" value="${esc(acc.instrument)}"></label>
-   <label class="f">Inizio pausa<input type="date" data-bind="${b}.pauses.0.from" value="${acc.pauses[0].from||''}"></label>
-   <label class="f">Fine pausa (inclusa)<input type="date" data-bind="${b}.pauses.0.to" value="${acc.pauses[0].to||''}"></label></div>
+</div>
    <label class="f" style="max-width:360px;margin-top:4px">Dove vanno i prelievi, di solito${destSel(`data-bind="${b}.defaultDest"`,acc.defaultDest)}</label>
    <label class="f" style="margin-top:12px">Promemoria in pagina Oggi (lascia vuoto se non serve)<input data-bind="${b}.check" value="${esc(acc.check||'')}"></label></section>
+   <section class="card"><h2>Pause</h2><p class="note">I periodi in cui non operi su questo conto (ferie, festività lunghe…). In questi giorni il piano non fa sedute; i prelievi che cadono in pausa passano alla prima seduta dopo.</p>
+   ${(acc.pauses||[]).map((p,pi)=>`<div class="goal" style="grid-template-columns:1fr 1fr auto auto"><label class="f">Dal<input type="date" data-bind="${b}.pauses.${pi}.from" value="${p.from||''}"></label><label class="f">Al (incluso)<input type="date" data-bind="${b}.pauses.${pi}.to" value="${p.to||''}"></label><span class="note" style="padding-bottom:12px">${p.from&&p.to&&p.to>=p.from?`${dd(p.from,p.to)+1} giorni`:'—'}</span><button class="b sm danger" style="margin-bottom:8px" data-act="delPause" data-i="${i}" data-j="${pi}" aria-label="Togli pausa">✕</button></div>`).join('')||'<p class="note">Nessuna pausa.</p>'}
+   <button class="b" style="margin-top:10px" data-act="addPause" data-i="${i}">+ Aggiungi pausa</button></section>
    <section class="card"><h2>Traguardi</h2><p class="note">Il piano prosegue anche dopo un traguardo. In <b>Punti/giorno dopo</b> scrivi i punti da fare una volta raggiunto quel traguardo (vuoto = restano quelli di prima): puoi avere un cambio di punti per ogni traguardo. Spunta "chiudi" solo se, raggiunto quel traguardo, vuoi fermare il conto.</p>
    ${(acc.goals||[]).map((g,gi)=>`<div class="goal"><label class="f">Nome<input data-bind="${b}.goals.${gi}.name" value="${esc(g.name)}"></label><label class="f">Importo (€)<input data-bind="${b}.goals.${gi}.amount" data-type="num" inputmode="decimal" value="${vin(g.amount)}"></label><label class="f">Punti/giorno dopo<input data-bind="${b}.goals.${gi}.pts" data-type="numopt" inputmode="decimal" placeholder="invariati" value="${g.pts!=null&&g.pts!==''?vin(g.pts):''}"></label><label class="chk" style="padding-bottom:12px"><input type="checkbox" data-bind="${b}.goals.${gi}.close" data-type="bool" ${g.close?'checked':''}>chiudi</label><button class="b sm danger" style="margin-bottom:8px" data-act="delGoal" data-i="${i}" data-j="${gi}">✕</button></div>`).join('')||'<p class="note">Nessun traguardo.</p>'}
    <button class="b" style="margin-top:10px" data-act="addGoal" data-i="${i}">+ Aggiungi traguardo</button></section>
@@ -1001,7 +1006,7 @@ function pageAltro(){
    <div class="scroll"><table><thead><tr><th>Strumento</th><th>Valore 1 punto (€)</th><th>Margine (€)</th><th>Leva 1:…</th><th>Quotazione implicita</th></tr></thead><tbody>
    ${Object.entries(S.instruments).map(([k,x])=>`<tr><td>${esc(x.name)}</td><td><input data-bind="instruments.${k}.pointValue" data-type="num" inputmode="decimal" value="${vin(x.pointValue)}"></td><td><input data-bind="instruments.${k}.marginValue" data-type="num" inputmode="decimal" value="${vin(x.marginValue)}"></td><td><input data-bind="instruments.${k}.leverage" data-type="num" inputmode="numeric" value="${vin(x.leverage)}"></td><td class="note">${fmt(x.marginValue*x.leverage/x.pointValue,0)} punti</td></tr>`).join('')}
    </tbody></table></div></section>
-  <section class="card"><h2>Giorni di borsa chiusa</h2><p class="say">In questi giorni nessun conto opera e il piano li salta (oltre ai sabati, alle domeniche e alle pause dei singoli conti).</p>
+  <section class="card"><h2>Giorni di borsa chiusa</h2><p class="say">In questi giorni nessun conto opera e il piano li salta, oltre ai sabati, alle domeniche e alle pause dei singoli conti. <b>Ogni anno, in automatico</b>, l'app chiude già il 1° gennaio, il Venerdì Santo (${[0,1].map(n=>dl(goodFriday(+today().slice(0,4)+n),{day:'numeric',month:'long',year:'numeric'})).join(', ')}…) e il 25 dicembre. Qui sotto aggiungi gli altri giorni che vuoi saltare.</p>
    <div class="chips">${S.holidays.map(d=>`<span class="tag" style="font-size:13px;padding:6px 10px">${dy(d)} <a href="#" data-act="delHol" data-d="${d}" style="color:var(--bad);margin-left:6px">✕</a></span>`).join('')}</div>
    <div class="row"><input type="date" id="holNew" style="max-width:200px"><button class="b" data-act="addHol">Aggiungi giorno</button></div></section>
   <section class="card"><h2>Ricomincia da capo</h2><p class="say">Cancella tutto e rimette i dati di esempio da cui siamo partiti. Prima scarica un backup.</p><button class="b danger" data-act="reset">Cancella tutto</button></section>
@@ -1027,7 +1032,10 @@ function render(){
   applyTheme();
   for(const k in cache)delete cache[k];
   document.getElementById('nav').innerHTML=Object.entries(PAGES).map(([k,[l]])=>`<button class="${UI.page===k?'on':''}" data-act="nav" data-page="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${IC[k]}</svg>${k==='cassa'?'<span class="lg">Conto corrente</span><span class="sm">C/C</span>':l}</button>`).join('');
-  document.getElementById('gear').classList.toggle('on',UI.page==='altro');document.getElementById('view').innerHTML=ALL[UI.page][1]();
+  document.getElementById('gear').classList.toggle('on',UI.page==='altro');const v=document.getElementById('view'),key=[UI.page,UI.acc,UI.accTab,UI.cashTab,UI.cAcc,UI.dAcc].join('|'),keep=key===render._k,sc=keep?[...v.querySelectorAll('.scroll')].map(e=>e.scrollTop):[],wy=scrollY;
+  v.innerHTML=ALL[UI.page][1]();
+  if(keep){v.querySelectorAll('.scroll').forEach((e,i)=>{if(sc[i])e.scrollTop=sc[i]});scrollTo(0,wy)}
+  render._k=key;
 }
 function setPath(path,val){const ps=path.split('.');let o=S;for(let i=0;i<ps.length-1;i++){if(o[ps[i]]==null)o[ps[i]]={};o=o[ps[i]]}o[ps.at(-1)]=val}
 
@@ -1069,6 +1077,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
   case'cancelInn':UI.iEdit=null;break;
   case'saveInn':{const a=num(document.getElementById('na').value);if(!(a>0)){alert('Scrivi l\'importo.');return}const o={date:document.getElementById('nd').value||today(),amount:Math.abs(a),kind:'in',cat:document.getElementById('nc').value,label:document.getElementById('nl').value.trim(),dest:document.getElementById('ndest').value};
     if(UI.iEdit){Object.assign(S.cash.items.find(x=>x.id===UI.iEdit),o);UI.iEdit=null}else S.cash.items.push({id:uid(),...o});go();return}
+  case'addPause':{const a=S.accounts[+b.dataset.i];a.pauses=a.pauses||[];a.pauses.push({from:'',to:''});go();return}
+  case'delPause':{const a=S.accounts[+b.dataset.i];a.pauses.splice(j,1);go();return}
   case'addGoal':{const a=S.accounts[+b.dataset.i];a.goals=a.goals||[];a.goals.push({id:uid(),name:'Nuovo traguardo',amount:0,close:false});go();return}
   case'delGoal':{const a=S.accounts[+b.dataset.i];if(confirm('Eliminare il traguardo '+a.goals[j].name+'?')){a.goals.splice(j,1);go()}return}
   case'theme':{const o=['auto','dark','light'];S.theme=o[(o.indexOf(S.theme||'auto')+1)%3];applyTheme();save();toastTheme();return}
