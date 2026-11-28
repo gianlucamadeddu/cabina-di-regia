@@ -57,7 +57,7 @@ h3{font-size:14px;margin:0 0 8px;color:var(--mute);font-weight:600}
 .card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px}
 .say{font-size:16px;line-height:1.75;margin:6px 0}
 .say b{color:var(--strong)}
-.gain,.say b.gain{color:var(--gain)}.taxc,.say b.taxc{color:var(--tax)}.coc,.say b.coc{color:var(--acc)}.tag.tax{background:var(--tax-soft);color:var(--tax)}.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}.netbig{font-size:40px;font-weight:700;color:var(--strong);letter-spacing:-.5px;margin:2px 0 10px}.netbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--tax);margin-bottom:8px}.netbar i{background:var(--gain)}.netrow{display:flex;justify-content:space-between;gap:10px}.netround{background:var(--panel2);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px}.seg{display:flex;background:var(--panel2);border-radius:10px;padding:3px;gap:3px}.seg button{flex:1;border:0;background:transparent;color:var(--mute);padding:9px;border-radius:8px;font:inherit;font-size:13.5px;cursor:pointer}.seg button.on{background:var(--acc);color:var(--on-acc);font-weight:600}.taxbox{background:var(--tax-soft);border:1px solid var(--tax-line);border-radius:8px;padding:6px 10px;margin:8px 0 4px}.taxbox .l{color:var(--tax);font-weight:600}.taxbox .l.sub{font-weight:400;font-size:13px;padding:1px 0 1px 8px;opacity:.9}.taxbox small{display:block;color:var(--tax);opacity:.85;font-size:12px}.bad,.say b.bad{color:var(--bad)}.warnc,.say b.warnc{color:var(--warn)}
+.gain,.say b.gain{color:var(--gain)}.taxc,.say b.taxc{color:var(--tax)}.disp{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin:8px 0}.disp .l{padding:3px 0}.disp .dl{font-weight:700;font-size:15px;color:var(--strong)}.disp .dn{border-top:1px solid var(--line);margin-top:4px;padding-top:6px}.pjbox{background:var(--acc-soft);border:1px solid var(--acc);border-color:color-mix(in srgb,var(--acc) 40%,transparent);border-radius:8px;padding:6px 10px;margin:8px 0;color:var(--acc)}.pjbox .l{padding:1px 0}.pjbox .l.h{font-weight:600}.pjbox .l.sub{font-size:13px;padding-left:8px}.pjbox small{display:block;font-size:12px;opacity:.85}.coc,.say b.coc{color:var(--acc)}.tag.tax{background:var(--tax-soft);color:var(--tax)}.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}.netbig{font-size:40px;font-weight:700;color:var(--strong);letter-spacing:-.5px;margin:2px 0 10px}.netbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--tax);margin-bottom:8px}.netbar i{background:var(--gain)}.netrow{display:flex;justify-content:space-between;gap:10px}.netround{background:var(--panel2);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px}.seg{display:flex;background:var(--panel2);border-radius:10px;padding:3px;gap:3px}.seg button{flex:1;border:0;background:transparent;color:var(--mute);padding:9px;border-radius:8px;font:inherit;font-size:13.5px;cursor:pointer}.seg button.on{background:var(--acc);color:var(--on-acc);font-weight:600}.taxbox{background:var(--tax-soft);border:1px solid var(--tax-line);border-radius:8px;padding:6px 10px;margin:8px 0 4px}.taxbox .l{color:var(--tax);font-weight:600}.taxbox .l.sub{font-weight:400;font-size:13px;padding:1px 0 1px 8px;opacity:.9}.taxbox small{display:block;color:var(--tax);opacity:.85;font-size:12px}.bad,.say b.bad{color:var(--bad)}.warnc,.say b.warnc{color:var(--warn)}
 .tag{display:inline-block;font-size:11px;font-weight:500;padding:3px 9px;border-radius:20px;background:var(--panel2);color:var(--mute);white-space:nowrap}
 .tag.acc{background:var(--acc-soft);color:var(--acc)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.gain{background:var(--gain-soft);color:var(--gain)}
 .kgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
@@ -410,8 +410,8 @@ const regOf=id=>REG().find(x=>x.id===id)||REG()[0];
 const regAcc=acc=>REG().find(x=>x.R.accounts.includes(acc.id))||null;
 const RATE=(R=S.tax)=>num(R.rate)/100;
 function taxWithdrawals(R=S.tax){const L=[];for(const acc of S.accounts.filter(a=>R.accounts.includes(a.id))){const st=accState(acc);
-  for(const r of st.jr)if(num(r.wd)>0&&!xferTarget(r.dest))L.push({k:r.key,a:num(r.wd),real:true,acc:acc.name,accId:acc.id,dest:r.dest,pnl:0});
-  for(const r of st.proj.rows)if(r.paid>0&&!xferTarget(r.dest))L.push({k:r.key,a:r.paid,real:false,acc:acc.name,accId:acc.id,dest:r.dest});}
+  for(const r of st.jr)if(num(r.wd)>0&&!xferTarget(r.dest))L.push({k:r.key,a:num(r.wd),real:true,acc:acc.name,accId:acc.id,dest:r.dest,to:r.dest||acc.defaultDest||'cash',pnl:0});
+  for(const r of st.proj.rows)if(r.paid>0&&!xferTarget(r.dest))L.push({k:r.key,a:r.paid,real:false,acc:acc.name,accId:acc.id,dest:r.dest,to:r.dest||acc.defaultDest||'cash'});}
   return L.sort((a,b)=>a.k.localeCompare(b.k))}
 function taxYears(R=S.tax){const L=taxWithdrawals(R),Y={};
   for(const x of L){const y=x.k.slice(0,4);Y[y]=Y[y]||{y,real:0,plan:0};x.real?Y[y].real+=x.a:Y[y].plan+=x.a}
@@ -419,6 +419,9 @@ function taxYears(R=S.tax){const L=taxWithdrawals(R),Y={};
     return{...o,due,dueReal:o.real*RATE(R),paidE:pe,payK:pe?pe.date:(+o.y+1)+'-'+R.payDay,payA:pe?num(pe.amount):due}})}
 /* tasse maturate e non ancora pagate a una certa data */
 function taxOwedAt(k,R=S.tax){const L=taxWithdrawals(R);let acc=sum(L.filter(x=>x.k<=k),'a')*RATE(R);for(const y of taxYears(R))if(y.payK<=k)acc-=y.payA;return Math.max(0,acc)}
+/* versione veloce di taxOwedAt per tante date: tasse personali maturate e non ancora pagate */
+function taxOwedFn(R=S.tax){const L=taxWithdrawals(R),Y=taxYears(R),r=RATE(R);return k=>{let a=0;for(const x of L){if(x.k>k)break;a+=x.a}a*=r;for(const y of Y)if(y.payK<=k)a-=y.payA;return Math.max(0,a)}}
+const dispBox=(lordo,owed,lbl)=>{const n=lordo-owed;return`<div class="disp"><div class="l dl"><span>Disponibilità lorda</span><span class="${lordo<0?'bad':''}">${eur(lordo)}</span></div>${lbl?`<div class="note" style="margin:-2px 0 4px">${lbl}</div>`:''}<div class="l taxc"><span>− Tasse da pagare</span><span>${owed>0.005?'−'+eur(owed):'—'}</span></div><div class="l dl dn"><span>Disponibilità netta</span><span class="${n<0?'warnc':'gain'}">${eur(n)}</span></div></div>`};
 const taxSaved=(R=S.tax)=>sum(R.saved||[],'amount');
 
 /* =========================================================
@@ -532,7 +535,7 @@ function pageOggi(){
     <p class="say">${accSentence(st)}</p>${goalBar(st)}
     <div class="row" style="margin-top:8px"><button class="b sm" data-act="goCalc" data-id="${acc.id}">Calcolo lotti</button><button class="b sm" data-act="goJ" data-id="${acc.id}">Registra giornata</button></div></section>`;}
   h+=`<section class="card"><div class="card-h"><h2 style="margin:0">Conto corrente</h2><span class="tag">cuscinetto ${eur(S.cash.cushion,0)}</span></div>
-   <p class="say">Sul conto corrente hai <b>${eur(cs.balToday)}</b>. ${wOut.length?`Da qui a domenica escono <b class="bad">${eur(sum(wOut,'a'))}</b> (${wOut.map(o=>esc(o.l)).join(', ')})`:'Da qui a domenica non ci sono uscite previste'}${wIn.length?` ed entrano <b class="gain">${eur(sum(wIn,'a'))}</b>`:''}: domenica avrai <b>${eur(cs.balAt(sun))}</b>. ${nextIn?`Il prossimo accredito da trading è <b>${eur(sum(nextIn.ins.filter(i=>i.src==='acc'),'a'))}</b> ${dl(nextIn.k)}.`:'Non ci sono accrediti da trading in programma.'} ${needSentence(cs)} ${taxOwedAt(t)>0.5?`Quota tasse maturata: <b class="warnc">${eur(taxOwedAt(t))}</b>, messe da parte ${eur(taxSaved())}.`:''}</p>
+   <p class="say">Sul conto corrente hai <b>${eur(cs.balToday)}</b>${(()=>{const o=taxOwedAt(t),n=cs.balToday-o;return o>0.005?`: tolte le tasse maturate e non ancora pagate (<b class="taxc">${eur(o)}</b>) la disponibilità netta è <b class="${n<0?'warnc':'gain'}">${eur(n)}</b>`:''})()}. ${wOut.length?`Da qui a domenica escono <b class="bad">${eur(sum(wOut,'a'))}</b> (${wOut.map(o=>esc(o.l)).join(', ')})`:'Da qui a domenica non ci sono uscite previste'}${wIn.length?` ed entrano <b class="gain">${eur(sum(wIn,'a'))}</b>`:''}: domenica avrai <b>${eur(cs.balAt(sun))}</b>. ${nextIn?`Il prossimo accredito da trading è <b>${eur(sum(nextIn.ins.filter(i=>i.src==='acc'),'a'))}</b> ${dl(nextIn.k)}.`:'Non ci sono accrediti da trading in programma.'} ${needSentence(cs)} ${taxOwedAt(t)>0.5?`Quota tasse maturata: <b class="warnc">${eur(taxOwedAt(t))}</b>, messe da parte ${eur(taxSaved())}.`:''}</p>
    <div class="row"><button class="b sm" data-act="nav" data-page="cassa">Apri conto corrente</button><button class="b sm p" data-act="goInn">+ Innesto</button></div></section>`;
   if(nextProj){const fd=cs.funded[nextProj.id];h+=`<section class="card"><h2>Prossimo progetto</h2><p class="say"><b>${esc(nextProj.name)}</b> (${eur(nextProj.cost)}): ${fd?`l'app ti suggerisce di farlo da <b class="gain">${dl(fd)}</b>, lasciando intatto il cuscinetto. Quando decidi, dagli una data nella pagina Progetti.`:'con il piano attuale <b class="bad">non si riesce a finanziare</b> entro l\'orizzonte della proiezione.'}</p>${bar(Math.max(0,cs.balToday-S.cash.cushion)/nextProj.cost)}<span class="note">Avanzo oltre il cuscinetto oggi: ${eur(Math.max(0,cs.balToday-S.cash.cushion))}</span><div class="row" style="margin-top:10px"><button class="b sm" data-act="nav" data-page="progetti">Tutti i progetti</button></div></section>`;}
   return h;
@@ -749,7 +752,7 @@ function pageCassa(){
     const liberi=Math.max(0,cs.balToday-cu);
     h+=`<section class="card"><h2>Quanto resta sul conto dopo ogni entrata</h2>
      <p class="say">Oggi la giacenza è <b>${eur(cs.balToday)}</b>${liberi>0?`, di cui <b class="gain">${eur(liberi)}</b> liberi oltre il cuscinetto`:`, sotto il cuscinetto di ${eur(cu,0)}`}. ${nx?`La prossima entrata (${esc(nx.lbl)}) arriva ${dl(nx.k)}: la giacenza passa da <b>${eur(nx.before)}</b> a <b>${eur(nx.after)}</b>.`:'Non ci sono entrate in arrivo.'} ${fut.length?`Da qui a fine piano arrivano <b>${fut.length}</b> entrate tra prelievi e innesti per <b class="gain">${eur(tot)}</b>; la giacenza più alta sarà <b>${eur(maxA.after)}</b> ${dl(maxA.k,{day:'numeric',month:'long'})}.`:''}</p>
-     <div class="kgrid"><div class="k"><span>Giacenza oggi</span><strong>${eur(cs.balToday)}</strong></div><div class="k"><span>Liberi oltre il cuscinetto</span><strong class="gain">${eur(liberi)}</strong></div><div class="k"><span>Entrate in arrivo</span><strong>${eur(tot)}</strong></div><div class="k"><span>Giacenza più bassa prevista</span><strong class="${cs.low&&cs.low.bal<cu?'bad':''}">${cs.low?eur(cs.low.bal):'—'}</strong></div></div>
+     <div class="kgrid"><div class="k"><span>Disponibilità lorda oggi</span><strong>${eur(cs.balToday)}</strong></div><div class="k"><span>Disponibilità netta oggi</span><strong class="${cs.balToday-taxOwedAt(t)<0?'warnc':'gain'}">${eur(cs.balToday-taxOwedAt(t))}</strong><small class="note">tolte le tasse da pagare</small></div><div class="k"><span>Liberi oltre il cuscinetto</span><strong class="gain">${eur(liberi)}</strong></div><div class="k"><span>Entrate in arrivo</span><strong>${eur(tot)}</strong></div><div class="k"><span>Giacenza più bassa prevista</span><strong class="${cs.low&&cs.low.bal<cu?'bad':''}">${cs.low?eur(cs.low.bal):'—'}</strong></div></div>
      ${chart([{n:'Giacenza',c:'var(--gain)',d:cs.days.filter(d=>d.k>=add(t,-14)).map(d=>({k:d.k,v:d.bal}))}],{hline:cu,hlabel:'cuscinetto',mark:t})}</section>
      <section class="card"><h2>Entrata per entrata</h2><p class="note">"Spese nel periodo" = tutto ciò che è uscito dal conto dall'accredito precedente. I progetti pagati sono indicati a parte.</p>
      <div class="scroll"><table><thead><tr><th>Accredito</th><th class="l">Da</th><th>Importo</th><th>Giacenza prima</th><th>Spese nel periodo</th><th>Giacenza dopo</th><th>Liberi oltre cuscinetto</th><th class="l">Progetti pagati</th></tr></thead><tbody>
@@ -777,14 +780,16 @@ function pageCassa(){
   }
   if(UI.cashTab==='settimane'){
     h+=`<section class="card"><p class="say">Una settimana per riquadro, fino al <b>${dy(cs.until)}</b>${c.startDate>t?`, a partire dal tuo punto zero (${dy(c.startDate)})`:''}.</p></section><div class="weeks">`;
+    const owedW=taxOwedFn(),TWw=taxWithdrawals(),rW=RATE();
     for(let w=0;w<120&&add(mon,w*7)<=cs.until;w++){const a=add(mon,w*7),b=add(a,6),ds_=cs.days.filter(d=>d.k>=a&&d.k<=b),start=cs.balAt(add(a,-1)),end=cs.balAt(b);
       const outs=ds_.flatMap(d=>d.outs.map(o=>({...o,k:d.k}))),ins=ds_.flatMap(d=>d.ins.map(o=>({...o,k:d.k})));
       h+=`<div class="week ${a<=t&&t<=b?'now':''}"><div class="l"><b>${dl(a,{day:'numeric',month:'short'})} – ${dl(b,{day:'numeric',month:'short'})}</b>${a<=t&&t<=b?'<span class="tag acc">questa settimana</span>':''}</div>
        <div class="l"><span>Sul conto a inizio settimana</span><span>${eur(start)}</span></div>
        ${ins.map(o=>`<div class="l"><span>${ds(o.k)} · ${esc(o.l)}</span><span class="gain">+${eur(o.a)}</span></div>`).join('')}
        ${outs.map(o=>`<div class="l"><span>${ds(o.k)} · ${esc(o.l)}</span><span class="${o.src==='proj'?'warnc':'bad'}">−${eur(o.a)}</span></div>`).join('')||'<div class="l"><span>Nessuna uscita</span><span></span></div>'}
-       <div class="l tot"><span>Avanzo a fine settimana</span><span class="${end<0?'bad':''}">${eur(end)}</span></div></div>`;}
-    h+=`</div><p class="note">In arancione i progetti a cui hai dato una data (pagina Progetti, campo "La faccio il") o che hai segnato come fatti.</p>`;
+       ${dispBox(end,owedW(b))}
+       ${(()=>{const P=TWw.filter(x=>x.k>=a&&x.k<=b&&x.to!=='cash');return P.length?`<div class="pjbox"><div class="l h"><span>Ai progetti questa settimana</span><span></span></div>${P.map(x=>`<div class="l sub"><span>${ds(x.k)} · ${esc(x.acc)} → ${esc(destLabel(x.to).replace('Progetto · ',''))}</span><span>${eur(x.a)}</span></div>`).join('')}<small class="taxc">Tasse su questi: ${eur(sum(P,'a')*rW)} (le paghi dal conto corrente)</small></div>`:''})()}</div>`;}
+    h+=`</div><p class="note">In arancione i progetti a cui hai dato una data (pagina Progetti, campo "La faccio il") o che hai segnato come fatti. <b>Disponibilità netta</b> = quello che hai sul conto meno le tasse personali maturate e non ancora pagate. In azzurro i prelievi che vanno direttamente ai progetti: non passano dal conto, ma le loro tasse sì.</p>`;
   }
   if(UI.cashTab==='prev'){
     /* previsionale mese per mese */
@@ -811,7 +816,7 @@ function pageCassa(){
   if(UI.cashTab==='mesi'){
     /* riepilogo mensile: solo totali; i progetti NON sono scalati, così decidi tu quando farli */
     const cu=num(c.cushion),t0=c.startDate>t?c.startDate:t;let m=add(t0,1).slice(0,7),out='';
-    const TW=taxWithdrawals(),rate=num(S.tax.rate)/100,TAXACC=S.accounts.filter(a=>S.tax.accounts.includes(a.id));
+    const owedM=taxOwedFn(),TW=taxWithdrawals(),rate=num(S.tax.rate)/100,TAXACC=S.accounts.filter(a=>S.tax.accounts.includes(a.id));
     const openP=S.projects.filter(p=>!p.done&&p.useCash&&!p.planDate).map(p=>({p,rest:projState(p).rest})).filter(x=>x.rest>0.005);
     const line=(l,v,cl,sg)=>`<div class="l"><span>${l}</span><span class="${cl||''}">${sg||''}${eur(v)}</span></div>`;
     for(let i=0;i<30&&m<=cs.until.slice(0,7);i++){
@@ -819,7 +824,7 @@ function pageCassa(){
       if(ds_.length){
         const start=cs.baseAt(add(ds_[0].k,-1)),endK=ds_.at(-1).k,end=cs.baseAt(endK),ins=ds_.flatMap(d=>d.ins),outs=ds_.flatMap(d=>d.outs);
         const tr=sum(ins.filter(x=>x.src==='acc'),'a'),inn=sum(ins.filter(x=>x.src==='inn'),'a'),fx=sum(outs.filter(x=>x.src==='rec'),'a'),oth=sum(outs.filter(x=>(x.src==='item'&&!x.projId)||x.src==='tax'),'a'),pf=outs.filter(x=>(x.src==='proj'&&x.fixed)||(x.src==='item'&&x.projId));
-        const txA=TAXACC.map(ac=>({n:ac.name,v:sum(TW.filter(x=>x.k.slice(0,7)===m&&x.acc===ac.name),'a')*rate})),txM=sum(TW.filter(x=>x.k.slice(0,7)===m),'a')*rate,txY=sum(TW.filter(x=>x.k.slice(0,4)===m.slice(0,4)&&x.k.slice(0,7)<=m),'a')*rate;
+        const PJ=TW.filter(x=>x.k.slice(0,7)===m&&x.to!=='cash'),txA=TAXACC.map(ac=>({n:ac.name,v:sum(TW.filter(x=>x.k.slice(0,7)===m&&x.acc===ac.name),'a')*rate})),txM=sum(TW.filter(x=>x.k.slice(0,7)===m),'a')*rate,txY=sum(TW.filter(x=>x.k.slice(0,4)===m.slice(0,4)&&x.k.slice(0,7)<=m),'a')*rate;
         const free=Math.max(0,cs.freeAfter(endK)-cu),fit=openP.filter(x=>x.rest<=free+0.005);
         out+=`<div class="week ${m===t.slice(0,7)?'now':''}"><div class="l"><b style="font-size:15px">${dl(m+'-01',{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase())}</b>${m===t.slice(0,7)?'<span class="tag acc">questo mese</span>':''}</div>
          ${line('Sul conto a inizio mese',start)}
@@ -827,8 +832,9 @@ function pageCassa(){
          ${inn?line('Innesti',inn,'gain','+'):''}
          ${line('Spese fisse',fx,'bad','−')}
          ${oth?line('Altre uscite (extra e tasse)',oth,'bad','−'):''}${pf.length?line('Progetti: '+pf.map(x=>esc(x.l.replace('Progetto: ',''))).join(', '),sum(pf,'a'),'warnc','−'):''}
-         <div class="l tot"><span>Giacenza a fine mese</span><span class="${end<0?'bad':''}">${eur(end)}</span></div>
-         ${txM>0.005||txY>0.005?`<div class="taxbox"><div class="l"><span>Tasse del mese (${num(S.tax.rate)}%)</span><span>${eur(txM)}</span></div>${txA.map(x=>`<div class="l sub"><span>· ${esc(x.n)}</span><span>${x.v>0.005?eur(x.v):'—'}</span></div>`).join('')}<small>Da mettere da parte · nel ${m.slice(0,4)} finora ${eur(txY)}</small></div>`:''}
+         ${dispBox(end,owedM(endK),'Quanto hai sul conto a fine mese.')}
+         ${txM>0.005||txY>0.005?`<div class="taxbox"><div class="l"><span>Tasse del mese (${num(S.tax.rate)}%)</span><span>${eur(txM)}</span></div>${txA.map(x=>`<div class="l sub"><span>· ${esc(x.n)}</span><span>${x.v>0.005?eur(x.v):'—'}</span></div>`).join('')}${PJ.length?`<div class="l sub"><span>· su prelievi al conto</span><span>${eur(txM-sum(PJ,'a')*rate)}</span></div><div class="l sub"><span>· su prelievi ai progetti</span><span>${eur(sum(PJ,'a')*rate)}</span></div>`:''}<small>Da mettere da parte · nel ${m.slice(0,4)} finora ${eur(txY)}</small></div>`:''}
+         ${PJ.length?`<div class="pjbox"><div class="l h"><span>Prelievi andati ai progetti</span><span>${eur(sum(PJ,'a'))}</span></div>${PJ.map(x=>`<div class="l sub"><span>· ${esc(destLabel(x.to).replace('Progetto · ',''))} (${dl(x.k,{day:'numeric',month:'short'})})</span><span>${eur(x.a)}</span></div>`).join('')}<small>Escono da ${[...new Set(PJ.map(x=>x.acc))].map(esc).join(' e ')} e vanno al progetto, non sul conto.</small></div>`:''}
          <div class="l" style="margin-top:6px"><span><b>Puoi spendere per i progetti</b></span><span class="gain"><b>${eur(free)}</b></span></div>
          <div class="note" style="margin-top:4px">${openP.length&&sum(openP,'rest')<=free+0.005?`<b class="gain">Ci stanno tutti i progetti insieme</b> (${eur(sum(openP,'rest'),0)})`:fit.length?`Ci starebbe, da solo: ${fit.map(x=>`${esc(x.p.name)} (${eur(x.rest,0)})`).join(', ')}`:openP.length?'Nessun progetto ci sta ancora per intero.':''}</div></div>`;
       }
@@ -836,7 +842,8 @@ function pageCassa(){
     }
     h+=`<section class="card"><p class="say">Un riquadro per mese${c.startDate>t?`, dal tuo punto zero (${dy(c.startDate)})`:''} fino al <b>${dy(cs.until)}</b>: prelievi, innesti, spese fisse e giacenza. Sono scalati <b>solo i progetti a cui hai dato una data</b> (o segnato come fatti): quelli senza data no, così vedi quanto avrai davvero e decidi tu quando farli.</p>
      <p class="say"><b>Puoi spendere per i progetti</b> è la cifra che puoi usare a fine mese senza mai scendere sotto il cuscinetto di ${eur(cu,0)} nei mesi successivi. "Ci starebbe" elenca i progetti che, da soli, rientrano in quella cifra. Attenzione: è una cifra unica, non si somma mese per mese. Se spendi 2.000 € a marzo, nei mesi dopo puoi spendere 2.000 € in meno.</p>
-     <p class="say"><b class="taxc">Tasse del mese</b> è il ${num(S.tax.rate)}% dei prelievi di quel mese da ${S.accounts.filter(a=>S.tax.accounts.includes(a.id)).map(a=>esc(a.name)).join(' e ')}, anche quelli mandati a un progetto o fuori cassa (i giroconti no). È una cifra da mettere da parte: "Puoi spendere" ne tiene già conto, perché il pagamento di giugno è nel previsionale.</p></section>
+     <p class="say"><b class="taxc">Tasse del mese</b> è il ${num(S.tax.rate)}% dei prelievi di quel mese da ${S.accounts.filter(a=>S.tax.accounts.includes(a.id)).map(a=>esc(a.name)).join(' e ')}, anche quelli mandati a un progetto o fuori cassa (i giroconti no). È una cifra da mettere da parte: "Puoi spendere" ne tiene già conto, perché il pagamento di giugno è nel previsionale.</p>
+     <p class="say"><b>Disponibilità lorda</b> è quanto hai sul conto; <b>disponibilità netta</b> è quanto ti resta togliendo le tasse personali maturate e non ancora pagate, anche quelle dei prelievi andati ai progetti. Se la netta è in arancione, senza altre entrate non avresti abbastanza per pagare le tasse.</p></section>
      <div class="weeks" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${out||'<p class="note">Nessun mese da mostrare.</p>'}</div>`;
   }
   if(UI.cashTab==='movimenti'){
