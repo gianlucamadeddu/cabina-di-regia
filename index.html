@@ -57,7 +57,7 @@ h3{font-size:14px;margin:0 0 8px;color:var(--mute);font-weight:600}
 .card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px}
 .say{font-size:16px;line-height:1.75;margin:6px 0}
 .say b{color:var(--strong)}
-.gain,.say b.gain{color:var(--gain)}.taxc{color:var(--tax)}.netbig{font-size:40px;font-weight:700;color:var(--strong);letter-spacing:-.5px;margin:2px 0 10px}.netbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--tax);margin-bottom:8px}.netbar i{background:var(--gain)}.netrow{display:flex;justify-content:space-between;gap:10px}.netround{background:var(--panel2);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px}.seg{display:flex;background:var(--panel2);border-radius:10px;padding:3px;gap:3px}.seg button{flex:1;border:0;background:transparent;color:var(--mute);padding:9px;border-radius:8px;font:inherit;font-size:13.5px;cursor:pointer}.seg button.on{background:var(--acc);color:var(--on-acc);font-weight:600}.taxbox{background:var(--tax-soft);border:1px solid var(--tax-line);border-radius:8px;padding:6px 10px;margin:8px 0 4px}.taxbox .l{color:var(--tax);font-weight:600}.taxbox .l.sub{font-weight:400;font-size:13px;padding:1px 0 1px 8px;opacity:.9}.taxbox small{display:block;color:var(--tax);opacity:.85;font-size:12px}.bad,.say b.bad{color:var(--bad)}.warnc,.say b.warnc{color:var(--warn)}
+.gain,.say b.gain{color:var(--gain)}.taxc,.say b.taxc{color:var(--tax)}.coc,.say b.coc{color:var(--acc)}.tag.tax{background:var(--tax-soft);color:var(--tax)}.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}.netbig{font-size:40px;font-weight:700;color:var(--strong);letter-spacing:-.5px;margin:2px 0 10px}.netbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--tax);margin-bottom:8px}.netbar i{background:var(--gain)}.netrow{display:flex;justify-content:space-between;gap:10px}.netround{background:var(--panel2);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px}.seg{display:flex;background:var(--panel2);border-radius:10px;padding:3px;gap:3px}.seg button{flex:1;border:0;background:transparent;color:var(--mute);padding:9px;border-radius:8px;font:inherit;font-size:13.5px;cursor:pointer}.seg button.on{background:var(--acc);color:var(--on-acc);font-weight:600}.taxbox{background:var(--tax-soft);border:1px solid var(--tax-line);border-radius:8px;padding:6px 10px;margin:8px 0 4px}.taxbox .l{color:var(--tax);font-weight:600}.taxbox .l.sub{font-weight:400;font-size:13px;padding:1px 0 1px 8px;opacity:.9}.taxbox small{display:block;color:var(--tax);opacity:.85;font-size:12px}.bad,.say b.bad{color:var(--bad)}.warnc,.say b.warnc{color:var(--warn)}
 .tag{display:inline-block;font-size:11px;font-weight:500;padding:3px 9px;border-radius:20px;background:var(--panel2);color:var(--mute);white-space:nowrap}
 .tag.acc{background:var(--acc-soft);color:var(--acc)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.gain{background:var(--gain-soft);color:var(--gain)}
 .kgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
@@ -184,6 +184,7 @@ function defaults(){
     },
     /* tasse: 26% sui prelievi di Ava 1 e Ava 2, pagamento entro il 30 giugno dell'anno dopo */
     tax:{rate:26,accounts:['ava1','ava2'],payDay:'06-30',inCash:true,saved:[],paid:[]},
+    taxCo:{rate:24,accounts:['ava3'],payDay:'06-30',saved:[],paid:[]},
     holidays:['2026-12-25','2027-01-01','2027-03-26','2027-12-24','2027-12-31'],
     accounts:[
       {id:'ava1',name:'Ava 1',role:'Mantenimento · capitalizzazione · progetti',instrument:'NASDAQ',initial:1500,start:'2026-12-07',end:'2027-06-30',goals:[],defaultDest:'cash',wDest:{},
@@ -257,6 +258,7 @@ function norm(x){
   for(const it of x.cash.items){if(it.kind==='in'){if(!it.cat)it.cat='Altro';if(!it.dest)it.dest='cash'}}
   for(const r of x.cash.recurring)if(!r.kind)r.kind='out';
   if(!x.tax)x.tax={rate:26,accounts:['ava1','ava2'],payDay:'06-30',inCash:true,saved:[],paid:[]};
+  if(!x.taxCo)x.taxCo={rate:24,accounts:(x.accounts||[]).filter(a=>!x.tax.accounts.includes(a.id)).map(a=>a.id),payDay:'06-30',saved:[],paid:[]};for(const k of['saved','paid'])if(!x.taxCo[k])x.taxCo[k]=[];
   if(!x._v5){const ag=x.cash.recurring.find(r=>r.id==='r11');if(ag&&+ag.d===5&&ag.on===false){ag.d=20;ag.on=true}x._v5=true}
   return x}
 function save(){S._ts=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(window.cloudSave)window.cloudSave()}
@@ -402,18 +404,22 @@ function projState(p){const L=projContrib(p.id),real=num(p.saved)+sum(L.filter(x
 /* =========================================================
    TASSE: 26% sui prelievi dei conti personali (Ava 1 e Ava 2)
    ========================================================= */
-const RATE=()=>num(S.tax.rate)/100;
-function taxWithdrawals(){const L=[];for(const acc of S.accounts.filter(a=>S.tax.accounts.includes(a.id))){const st=accState(acc);
-  for(const r of st.jr)if(num(r.wd)>0&&!xferTarget(r.dest))L.push({k:r.key,a:num(r.wd),real:true,acc:acc.name,pnl:0});
-  for(const r of st.proj.rows)if(r.paid>0&&!xferTarget(r.dest))L.push({k:r.key,a:r.paid,real:false,acc:acc.name});}
+/* due regimi: personale (S.tax, 26%, Ava 1 e Ava 2, pagato dal conto corrente) e società (S.taxCo, 24%, Ava 3, fuori dal conto corrente) */
+const REG=()=>[{id:'pf',R:S.tax,name:'Tasse personali',short:'personale',cls:'taxc',col:'var(--tax)'},{id:'co',R:S.taxCo,name:'Tasse società',short:'società',cls:'coc',col:'var(--acc)'}];
+const regOf=id=>REG().find(x=>x.id===id)||REG()[0];
+const regAcc=acc=>REG().find(x=>x.R.accounts.includes(acc.id))||null;
+const RATE=(R=S.tax)=>num(R.rate)/100;
+function taxWithdrawals(R=S.tax){const L=[];for(const acc of S.accounts.filter(a=>R.accounts.includes(a.id))){const st=accState(acc);
+  for(const r of st.jr)if(num(r.wd)>0&&!xferTarget(r.dest))L.push({k:r.key,a:num(r.wd),real:true,acc:acc.name,accId:acc.id,dest:r.dest,pnl:0});
+  for(const r of st.proj.rows)if(r.paid>0&&!xferTarget(r.dest))L.push({k:r.key,a:r.paid,real:false,acc:acc.name,accId:acc.id,dest:r.dest});}
   return L.sort((a,b)=>a.k.localeCompare(b.k))}
-function taxYears(){const L=taxWithdrawals(),Y={};
+function taxYears(R=S.tax){const L=taxWithdrawals(R),Y={};
   for(const x of L){const y=x.k.slice(0,4);Y[y]=Y[y]||{y,real:0,plan:0};x.real?Y[y].real+=x.a:Y[y].plan+=x.a}
-  return Object.values(Y).sort((a,b)=>a.y.localeCompare(b.y)).map(o=>{const due=(o.real+o.plan)*RATE(),pe=(S.tax.paid||[]).find(p=>p.year===o.y);
-    return{...o,due,dueReal:o.real*RATE(),paidE:pe,payK:pe?pe.date:(+o.y+1)+'-'+S.tax.payDay,payA:pe?num(pe.amount):due}})}
+  return Object.values(Y).sort((a,b)=>a.y.localeCompare(b.y)).map(o=>{const due=(o.real+o.plan)*RATE(R),pe=(R.paid||[]).find(p=>p.year===o.y);
+    return{...o,due,dueReal:o.real*RATE(R),paidE:pe,payK:pe?pe.date:(+o.y+1)+'-'+R.payDay,payA:pe?num(pe.amount):due}})}
 /* tasse maturate e non ancora pagate a una certa data */
-function taxOwedAt(k){const L=taxWithdrawals();let acc=sum(L.filter(x=>x.k<=k),'a')*RATE();for(const y of taxYears())if(y.payK<=k)acc-=y.payA;return Math.max(0,acc)}
-const taxSaved=()=>sum(S.tax.saved||[],'amount');
+function taxOwedAt(k,R=S.tax){const L=taxWithdrawals(R);let acc=sum(L.filter(x=>x.k<=k),'a')*RATE(R);for(const y of taxYears(R))if(y.payK<=k)acc-=y.payA;return Math.max(0,acc)}
+const taxSaved=(R=S.tax)=>sum(R.saved||[],'amount');
 
 /* =========================================================
    CONTO CORRENTE: simulazione giorno per giorno
@@ -990,85 +996,93 @@ function demoJournal(acc){
    PAGINA TASSE · 26% sui prelievi di Ava 1 e Ava 2
    ========================================================= */
 /* previsionale delle tasse: quanto pagherai per ogni anno, se il piano dei prelievi va come previsto */
-function taxForecastCard(sel,YS,saved,owed){
-  const t=today(),Y=YS.find(y=>y.y===sel),pct=fmt(num(S.tax.rate),0)+'%';
-  if(!Y||!(Y.real+Y.plan))return`<section class="card"><h2>Previsionale ${sel}</h2><p class="say">Per il ${sel} non ci sono prelievi né reali né in programma su ${S.accounts.filter(a=>S.tax.accounts.includes(a.id)).map(a=>esc(a.name)).join(' e ')}: le tasse previste sono <b>0 €</b>. Appena inserisci i prelievi nel Piano dei conti, qui compare quanto dovrai pagare.</p></section>`;
+function taxForecastCard(sel,YS,saved,owed,G){const R=G.R,cl=G.cls;
+  const t=today(),Y=YS.find(y=>y.y===sel),pct=fmt(num(R.rate),0)+'%';
+  if(!Y||!(Y.real+Y.plan))return`<section class="card"><h2>${G.name} · previsionale ${sel}</h2><p class="say">Per il ${sel} non ci sono prelievi né reali né in programma su ${S.accounts.filter(a=>R.accounts.includes(a.id)).map(a=>esc(a.name)).join(' e ')}: le tasse previste sono <b>0 €</b>. Appena inserisci i prelievi nel Piano dei conti, qui compare quanto dovrai pagare.</p></section>`;
   /* quanto mettere da parte ogni mese per arrivare pronti alla scadenza */
   const months=Math.max(1,(+Y.payK.slice(0,4)-+t.slice(0,4))*12+(+Y.payK.slice(5,7)-+t.slice(5,7)));
   const due=Y.paidE?0:Y.due,need=Math.max(0,due-Math.max(0,saved-Math.max(0,owed-due)));
   /* curva cumulata dell'anno: reale e prevista */
-  const L=taxWithdrawals().filter(x=>x.k.slice(0,4)===sel);let c=0;const R=[{k:sel+'-01-01',v:0}],P=[];
-  for(const x of L){c+=x.a*RATE();(x.real?R:P).push({k:x.k,v:c})}
-  if(P.length&&R.length)P.unshift(R.at(-1));const endK=sel+'-12-31';if(P.length)P.push({k:endK,v:c});else R.push({k:endK<t?endK:t,v:c});
-  const rows=YS.map(y=>`<tr class="${y.y===sel?'':'muted'}"><td><b>${y.y}</b></td><td>${eur(y.real,0)}</td><td>${eur(y.plan,0)}</td><td><b>${eur(y.real+y.plan,0)}</b></td><td class="warnc"><b>${eur(y.due,0)}</b></td><td>${dl(y.payK,{day:'numeric',month:'short',year:'numeric'})}</td><td class="l">${y.paidE?'<span class="tag gain">pagate</span>':y.payK<t?'<span class="tag warn">da registrare</span>':'<span class="tag">da pagare</span>'}</td></tr>`).join('');
-  return`<section class="card"><div class="card-h"><h2 style="margin:0">Previsionale ${sel}</h2><span class="tag warn">${pct} sui prelievi</span></div>
-   <p class="say">${Y.paidE?`Le tasse sui prelievi del ${sel} sono <b class="gain">già pagate</b> (${eur(num(Y.paidE.amount))} il ${dy(Y.paidE.date)}).`:`Se il piano va come previsto, nel ${sel} preleverai in tutto <b>${eur(Y.real+Y.plan,0)}</b> (${eur(Y.real,0)} già fatti, ${eur(Y.plan,0)} in programma) e dovrai pagare <b class="warnc">${eur(Y.due,0)}</b> di tasse entro il <b>${dy(Y.payK)}</b>. ${need>0.5?`Per arrivarci pronto, metti da parte circa <b>${eur(need/months,0)} al mese</b> per ${months} ${months===1?'mese':'mesi'}.`:'Con quello che hai già messo da parte sei coperto.'}`}</p>
-   ${chart([{n:'Tasse maturate (reale)',c:'var(--warn)',w:3,d:R},{n:'Tasse previste (piano)',c:'var(--plan)',dash:true,d:P}],{h:200,mark:t>=sel+'-01-01'&&t<=endK?t:null})}
+  const L=taxWithdrawals(R).filter(x=>x.k.slice(0,4)===sel);let c=0;const RR=[{k:sel+'-01-01',v:0}],P=[];
+  for(const x of L){c+=x.a*RATE(R);(x.real?RR:P).push({k:x.k,v:c})}
+  if(P.length&&RR.length)P.unshift(RR.at(-1));const endK=sel+'-12-31';if(P.length)P.push({k:endK,v:c});else RR.push({k:endK<t?endK:t,v:c});
+  const rows=YS.map(y=>`<tr class="${y.y===sel?'':'muted'}"><td><b>${y.y}</b></td><td>${eur(y.real,0)}</td><td>${eur(y.plan,0)}</td><td><b>${eur(y.real+y.plan,0)}</b></td><td class="${cl}"><b>${eur(y.due,0)}</b></td><td>${dl(y.payK,{day:'numeric',month:'short',year:'numeric'})}</td><td class="l">${y.paidE?'<span class="tag gain">pagate</span>':y.payK<t?'<span class="tag warn">da registrare</span>':'<span class="tag">da pagare</span>'}</td></tr>`).join('');
+  return`<section class="card"><div class="card-h"><h2 style="margin:0">${G.name} · previsionale ${sel}</h2><span class="tag ${G.id==='co'?'acc':'tax'}">${pct} sui prelievi</span></div>
+   <p class="say">${Y.paidE?`Le tasse sui prelievi del ${sel} sono <b class="gain">già pagate</b> (${eur(num(Y.paidE.amount))} il ${dy(Y.paidE.date)}).`:`Se il piano va come previsto, nel ${sel} preleverai in tutto <b>${eur(Y.real+Y.plan,0)}</b> (${eur(Y.real,0)} già fatti, ${eur(Y.plan,0)} in programma) e dovrai pagare <b class="${cl}">${eur(Y.due,0)}</b> di tasse entro il <b>${dy(Y.payK)}</b>. ${need>0.5?`Per arrivarci pronto, metti da parte circa <b>${eur(need/months,0)} al mese</b> per ${months} ${months===1?'mese':'mesi'}.`:'Con quello che hai già messo da parte sei coperto.'}`}</p>
+   ${chart([{n:'Tasse maturate (reale)',c:G.col,w:3,d:RR},{n:'Tasse previste (piano)',c:'var(--plan)',dash:true,d:P}],{h:200,mark:t>=sel+'-01-01'&&t<=endK?t:null})}
    <h3 style="margin-top:14px">Anno per anno</h3>
    <div class="scroll"><table><thead><tr><th>Anno</th><th>Prelievi reali</th><th>Prelievi previsti</th><th>Totale prelievi</th><th>Tasse previste</th><th>Entro il</th><th class="l">Stato</th></tr></thead><tbody>${rows}</tbody></table></div>
-   <p class="note">Le cifre previste seguono i prelievi che hai inserito nel Piano di ${S.accounts.filter(a=>S.tax.accounts.includes(a.id)).map(a=>esc(a.name)).join(' e ')}: se cambi il piano, il previsionale si aggiorna. Quando registri i prelievi veri nel Diario, passano da "previsti" a "reali".</p></section>`;
+   <p class="note">Le cifre previste seguono i prelievi che hai inserito nel Piano di ${S.accounts.filter(a=>R.accounts.includes(a.id)).map(a=>esc(a.name)).join(' e ')}: se cambi il piano, il previsionale si aggiorna. Quando registri i prelievi veri nel Diario, passano da "previsti" a "reali".</p></section>`;
 }
 /* ---------- prelievo netto: dal netto che vuoi in tasca al lordo da prelevare ---------- */
-function netOut(){const R=num(S.tax.rate)/100,x=Math.max(0,num(UI.nVal??'10000')),pct=fmt(num(S.tax.rate),0)+'%',pn=fmt(100-num(S.tax.rate),0)+'%';
+function netOut(){const NG=regOf(UI.nReg),TR=NG.R,tc=NG.cls,R=num(TR.rate)/100,x=Math.max(0,num(UI.nVal??'10000')),pct=fmt(num(TR.rate),0)+'%',pn=fmt(100-num(TR.rate),0)+'%';
   const gross=n=>Math.ceil(n/(1-R)*100-1e-6)/100,netOf=g=>Math.floor(g*(1-R)*100+1e-6)/100,isNet=(UI.nMode||'net')==='net';
-  const g=isNet?gross(x):x,n=netOf(g),t=Math.round((g-n)*100)/100,w=g>0?n/g*100:100-num(S.tax.rate);
+  const g=isNet?gross(x):x,n=netOf(g),t=Math.round((g-n)*100)/100,w=g>0?n/g*100:100-num(TR.rate);
   const gr=Math.ceil(g/50-1e-9)*50,nr=netOf(gr),nt=Math.floor(n/100)*100;
   return`<div class="note" style="margin-top:14px">${isNet?'Devi prelevare dal conto trading':'Ti resta in tasca'}</div>
    <div class="netbig">${eur(isNet?g:n)}</div>
-   <div class="netbar"><i style="width:${w}%"></i><b></b></div>
+   <div class="netbar" style="background:${NG.col}"><i style="width:${w}%"></i><b></b></div>
    <div class="netrow"><span class="note">Netto in tasca · ${pn}</span><span class="note">Tasse · ${pct}</span></div>
-   <div class="netrow" style="font-size:18px;font-weight:600"><span class="gain">${eur(n)}</span><span class="taxc">${eur(t)}</span></div>
-   ${x>0?`<div class="netround">${isNet?`Cifra tonda: preleva <b>${eur(gr,0)}</b> → in tasca <span class="gain">${eur(nr)}</span>, tasse <span class="taxc">${eur(gr-nr)}</span>`:nt>0?`Per avere in tasca una cifra tonda di <b>${eur(nt,0)}</b> ti basta prelevare <b>${eur(gross(nt))}</b>`:''}</div>`:''}
-   <p class="say" style="margin-top:12px">${x<=0?'Scrivi una cifra per vedere il calcolo.':isNet?`Per avere <b class="gain">${eur(x)}</b> in tasca devi prelevare <b>${eur(g)}</b>. Di questi, <b class="taxc">${eur(t)}</b> sono tasse da mettere da parte per giugno dell'anno dopo. La formula è semplice: netto ÷ ${fmt(1-R,2)}.`:`Se prelevi <b>${eur(g)}</b>, in tasca ti restano <b class="gain">${eur(n)}</b> e <b class="taxc">${eur(t)}</b> vanno allo Stato.`}</p>`}
+   <div class="netrow" style="font-size:18px;font-weight:600"><span class="gain">${eur(n)}</span><span class="${tc}">${eur(t)}</span></div>
+   ${x>0?`<div class="netround">${isNet?`Cifra tonda: preleva <b>${eur(gr,0)}</b> → in tasca <span class="gain">${eur(nr)}</span>, tasse <span class="${tc}">${eur(gr-nr)}</span>`:nt>0?`Per avere in tasca una cifra tonda di <b>${eur(nt,0)}</b> ti basta prelevare <b>${eur(gross(nt))}</b>`:''}</div>`:''}
+   <p class="say" style="margin-top:12px">${x<=0?'Scrivi una cifra per vedere il calcolo.':isNet?`Per avere <b class="gain">${eur(x)}</b> in tasca devi prelevare <b>${eur(g)}</b>. Di questi, <b class="${tc}">${eur(t)}</b> sono tasse ${NG.id==='co'?'della società ':''}da mettere da parte. La formula è semplice: netto ÷ ${fmt(1-R,2)}.`:`Se prelevi <b>${eur(g)}</b>, in tasca ti restano <b class="gain">${eur(n)}</b> e <b class="${tc}">${eur(t)}</b> vanno allo Stato.`}</p>`}
 function pageNetto(){const isNet=(UI.nMode||'net')==='net',C=[1000,3000,5000,10000,20000,50000];
-  return`<h1>Prelievo netto</h1><p class="sub">Quanto devi prelevare da Ava 1 o Ava 2 per avere in tasca la cifra che vuoi, con il ${fmt(num(S.tax.rate),0)}% di tasse già calcolato.</p>
+  const NG=regOf(UI.nReg);
+  return`<h1>Prelievo netto</h1><p class="sub">Quanto devi prelevare per avere in tasca la cifra che vuoi, con le tasse già calcolate: ${REG().map(G=>`${G.short} <b class="${G.cls}">${fmt(num(G.R.rate),0)}%</b> (${S.accounts.filter(a=>G.R.accounts.includes(a.id)).map(a=>esc(a.name)).join(', ')})`).join(' · ')}.</p>
   <section class="card">
+   <div class="seg" style="margin-bottom:10px">${REG().map(G=>`<button class="${G.id===NG.id?'on':''}" data-act="netReg" data-r="${G.id}">${G.id==='pf'?'Personale':'Società'} ${fmt(num(G.R.rate),0)}%</button>`).join('')}</div>
    <div class="seg"><button class="${isNet?'on':''}" data-act="netMode" data-m="net">Voglio in tasca… (netto)</button><button class="${isNet?'':'on'}" data-act="netMode" data-m="gross">Prelevo… (lordo)</button></div>
    <label class="f" style="margin-top:12px">${isNet?'Quanto vuoi avere in tasca (€)':'Quanto prelevi dal conto trading (€)'}<input id="netv" inputmode="decimal" value="${esc(String(UI.nVal??'10000'))}" style="font-size:20px"></label>
    <div class="chips" style="margin-top:10px">${C.map(c=>`<button class="chip" data-act="netChip" data-v="${c}">${eur(c,0)}</button>`).join('')}</div>
    <div id="netout">${netOut()}</div></section>`}
 function pageTasse(){
-  const t=today(),YS=taxYears(),yNow=t.slice(0,4),years=[...new Set([yNow,...YS.map(y=>y.y)])].sort();
-  const sel=UI.tYear&&years.includes(UI.tYear)?UI.tYear:yNow,pct=fmt(num(S.tax.rate),0)+'%';
-  const Y=YS.find(y=>y.y===sel)||{y:sel,real:0,plan:0,due:0,dueReal:0,payK:(+sel+1)+'-'+S.tax.payDay,payA:0};
-  const L=taxWithdrawals().filter(x=>x.k.slice(0,4)===sel),owed=taxOwedAt(t),saved=taxSaved(),gap=owed-saved;
-  const accs=S.accounts.filter(a=>S.tax.accounts.includes(a.id));let netR=0,netP=0;
-  for(const a of accs){const st=accState(a);netR+=sum(st.jr.filter(x=>x.key.slice(0,4)===sel),'pnl');netP+=sum(st.proj.rows.filter(r=>r.key.slice(0,4)===sel),'profit')}
-  let h=`<h1>Tasse</h1><p class="sub">${pct} sui prelievi di ${accs.map(a=>esc(a.name)).join(' e ')}. Ava 3 è della società ed è escluso.</p>
+  const t=today(),G2=REG(),yNow=t.slice(0,4),years=[...new Set([yNow,...G2.flatMap(G=>taxYears(G.R).map(y=>y.y))])].sort();
+  const sel=UI.tYear&&years.includes(UI.tYear)?UI.tYear:yNow,yz=G=>({y:sel,real:0,plan:0,due:0,dueReal:0,payK:(+sel+1)+'-'+G.R.payDay,payA:0});
+  const D=G2.map(G=>{const YS=taxYears(G.R),Y=YS.find(y=>y.y===sel)||yz(G),L=taxWithdrawals(G.R).filter(x=>x.k.slice(0,4)===sel),owed=taxOwedAt(t,G.R),saved=taxSaved(G.R);return{G,YS,Y,L,owed,saved,accs:S.accounts.filter(a=>G.R.accounts.includes(a.id))}});
+  const free=S.accounts.filter(a=>!G2.some(G=>G.R.accounts.includes(a.id)));
+  let h=`<h1>Tasse</h1><p class="sub">${D.map(d=>`${d.G.short==='personale'?'Personali':'Società'} <b class="${d.G.cls}">${fmt(num(d.G.R.rate),0)}%</b> su ${d.accs.map(a=>esc(a.name)).join(' e ')||'nessun conto'}`).join(' · ')}${free.length?` · senza tasse: ${free.map(a=>esc(a.name)).join(', ')}`:''}.</p>
    <div class="chips">${years.map(y=>`<button class="chip ${y===sel?'on':''}" data-act="tYear" data-y="${y}">${y}</button>`).join('')}</div>
-   ${taxForecastCard(sel,YS,saved,owed)}
-   <section class="card"><h2>Il ${sel} in parole semplici</h2>
-   <p class="say">${Y.real?`Finora nel ${sel} hai prelevato <b>${eur(Y.real)}</b>: le tasse maturate sono <b class="warnc">${eur(Y.dueReal)}</b>. `:`Nel ${sel} non hai ancora prelievi registrati nel diario. `}${Y.plan?`Con i prelievi in programma fino a fine anno (<b>${eur(Y.plan)}</b>) il totale arriva a <b>${eur(Y.real+Y.plan)}</b> e le tasse a <b class="warnc">${eur(Y.due)}</b>. `:''}${Y.due>0?(Y.paidE?`<b class="gain">Pagate il ${dy(Y.paidE.date)}: ${eur(num(Y.paidE.amount))}.</b>`:`Le pagherai entro il <b>${dy(Y.payK)}</b>${S.tax.inCash?': il pagamento è già nel previsionale del conto corrente':''}.`):''}</p>
-   <div class="kgrid"><div class="k"><span>Prelievi reali</span><strong>${eur(Y.real)}</strong></div><div class="k"><span>Prelievi previsti</span><strong>${eur(Y.plan)}</strong><small class="note">fino al 31 dicembre</small></div><div class="k"><span>Tasse sul reale</span><strong class="warnc">${eur(Y.dueReal)}</strong></div><div class="k"><span>Tasse a fine anno</span><strong class="warnc">${eur(Y.due)}</strong><small class="note">previsionale</small></div><div class="k"><span>Da pagare entro</span><strong>${dl(Y.payK,{day:'numeric',month:'short',year:'numeric'})}</strong></div></div></section>`;
-  /* contatore messe da parte */
-  const SV=(S.tax.saved||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));
-  h+=`<section class="card"><h2>Messe da parte</h2>
-   <p class="say">Oggi le tasse maturate e non ancora pagate sono <b class="warnc">${eur(owed)}</b>. Ti risultano messe da parte <b>${eur(saved)}</b>: ${Math.abs(gap)<0.5?'<b class="gain">sei in pari</b>.':gap>0?`ti mancano <b class="bad">${eur(gap)}</b> da recuperare.`:`hai <b class="gain">${eur(-gap)}</b> in più del necessario.`} Sul conto corrente entra comunque l'intero prelievo: qui tieni solo il conto di quanto è "dello Stato".</p>
-   ${bar(owed>0?Math.min(1,saved/owed):1)}
-   <div class="form"><label class="f">Data<input type="date" id="td" value="${t}"></label><label class="f">Importo (€)<input id="ta" inputmode="decimal" placeholder="500"></label><label class="f">Operazione<select id="tk"><option value="1">Metto da parte</option><option value="-1">Uso la quota tasse</option></select></label><label class="f">Nota<input id="tn" placeholder="facoltativa"></label></div>
-   <button class="b p" data-act="taxSave">Registra</button>
-   ${SV.length?`<table style="margin-top:12px">${SV.map(x=>`<tr><td>${ds(x.date)}</td><td class="l">${num(x.amount)>=0?'Messi da parte':'Usati'}${x.note?' · '+esc(x.note):''}</td><td class="${num(x.amount)>=0?'gain':'bad'}">${num(x.amount)>=0?'+':'−'}${eur(Math.abs(num(x.amount)))}</td><td><button class="b sm danger" data-act="taxDel" data-id="${x.id}">✕</button></td></tr>`).join('')}</table>`:''}</section>`;
+   <div class="g2">${D.map(({G,Y,owed,saved,accs})=>`<section class="card" style="margin:0"><div class="card-h"><h2 style="margin:0">${G.name}</h2><span class="tag ${G.id==='co'?'acc':'tax'}">${fmt(num(G.R.rate),0)}% · ${accs.map(a=>esc(a.name)).join(' + ')}</span></div>
+     <p class="say">${Y.real+Y.plan?`Nel ${sel} prelievi per <b>${eur(Y.real+Y.plan,0)}</b>${Y.real&&Y.plan?` (${eur(Y.real,0)} fatti, ${eur(Y.plan,0)} previsti)`:Y.real?' già fatti':' previsti'}: tasse <b class="${G.cls}">${eur(Y.due,0)}</b> ${Y.paidE?`<b class="gain">pagate il ${dy(Y.paidE.date)}</b>.`:`da pagare entro il <b>${dy(Y.payK)}</b>, ${G.id==='pf'?'dal tuo conto corrente':'dai conti della società (non toccano il tuo conto corrente)'}.`}`:`Nel ${sel} nessun prelievo tassato su ${accs.map(a=>esc(a.name)).join(' e ')}: tasse <b>0 €</b>.`}</p>
+     <div class="kgrid"><div class="k"><span>Prelievi ${sel}</span><strong>${eur(Y.real+Y.plan,0)}</strong></div><div class="k"><span>Tasse ${sel}</span><strong class="${G.cls}">${eur(Y.due,0)}</strong></div><div class="k"><span>Messe da parte</span><strong>${eur(saved,0)}</strong><small class="note">${owed-saved>0.5?`mancano ${eur(owed-saved,0)}`:'in pari'}</small></div></div></section>`).join('')}</div>`;
+  /* conto per conto */
+  const AC=D.flatMap(d=>d.accs.map(a=>({a,d})));const fa=UI.tAcc&&AC.some(x=>x.a.id===UI.tAcc)?UI.tAcc:'all';
+  h+=`<div class="chips" style="margin-top:16px"><button class="chip ${fa==='all'?'on':''}" data-act="tAcc" data-a="all">Tutti i conti</button>${AC.map(x=>`<button class="chip ${fa===x.a.id?'on':''}" data-act="tAcc" data-a="${x.a.id}">${esc(x.a.name)}</button>`).join('')}</div>`;
+  for(const {a,d} of AC.filter(x=>fa==='all'||x.a.id===fa)){const G=d.G,X=d.L.filter(x=>x.accId===a.id),tot=sum(X,'a'),tx=tot*RATE(G.R);
+    h+=`<section class="card"><div class="card-h"><h2 style="margin:0">${esc(a.name)}</h2><span class="tag ${G.id==='co'?'acc':'tax'}">${G.short} ${fmt(num(G.R.rate),0)}%</span></div>
+     <p class="say">${X.length?`${X.length} ${X.length===1?'prelievo':'prelievi'} nel ${sel} per <b>${eur(tot,0)}</b> → tasse <b class="${G.cls}">${eur(tx,0)}</b>.`:`Nel ${sel} non ci sono prelievi su ${esc(a.name)}: se ne hai in mente uno, inseriscilo nel <b>Piano</b> del conto e qui compare la sua tassa.`}${S.accounts.some(o=>o.id!==a.id&&Object.keys(o.wDest||{}).some(k=>k.slice(0,4)===sel&&xferTarget(o.wDest[k])===a.id))?' I giroconti in entrata non sono tassati.':''}</p>
+     ${X.length?`<div class="scroll"><table><thead><tr><th>Data</th><th>Prelievo</th><th class="l">Verso</th><th class="l">Stato</th><th>Tasse</th></tr></thead><tbody>${X.map(x=>`<tr><td>${ds(x.k)}</td><td>${eur(x.a)}</td><td class="l note">${esc(destLabel(x.dest||a.defaultDest))}</td><td class="l">${x.real?'<span class="tag gain">reale</span>':'<span class="tag">previsto</span>'}</td><td class="${G.cls}">${eur(x.a*RATE(G.R))}</td></tr>`).join('')}
+     ${X.length>1?`<tr class="sep"><td><b>Totale</b></td><td><b>${eur(tot)}</b></td><td></td><td></td><td class="${G.cls}"><b>${eur(tx)}</b></td></tr>`:''}</tbody></table></div>`:''}</section>`}
   /* mese per mese */
-  const rows=[];let cum=0;for(let mo=1;mo<=12;mo++){const m=sel+'-'+String(mo).padStart(2,'0'),X=L.filter(x=>x.k.slice(0,7)===m),r=sum(X.filter(x=>x.real),'a'),p=sum(X.filter(x=>!x.real),'a');cum+=(r+p)*RATE();rows.push({m,r,p,tx:(r+p)*RATE(),cum,pa:accs.map(a=>sum(X.filter(x=>x.acc===a.name),'a')*RATE())})}
-  const PA=accs.map(a=>{const X=L.filter(x=>x.acc===a.name),r=sum(X.filter(x=>x.real),'a'),p=sum(X.filter(x=>!x.real),'a');return{a,r,p,tx:(r+p)*RATE()}}),excl=S.accounts.filter(a=>!S.tax.accounts.includes(a.id));
-  h+=`<section class="card"><h2>Conto per conto · ${sel}</h2><p class="say">${PA.map(x=>x.r+x.p>0.005?`<b>${esc(x.a.name)}</b>: ${eur(x.r+x.p,0)} di prelievi, <b class="warnc">${eur(x.tx,0)}</b> di tasse.`:`<b>${esc(x.a.name)}</b>: nessun prelievo tassato nel ${sel}.`).join(' ')}${excl.length?` ${excl.map(a=>esc(a.name)).join(', ')}: esclus${excl.length>1?'i':'o'}, è della società.`:''}</p>
-   <div class="scroll"><table><thead><tr><th>Conto</th><th>Prelievi reali</th><th>Prelievi previsti</th><th>Totale prelievi</th><th>Tasse</th></tr></thead><tbody>
-   ${PA.map(x=>`<tr class="${x.r+x.p?'':'muted'}"><td>${esc(x.a.name)}</td><td>${x.r?eur(x.r,0):'—'}</td><td>${x.p?eur(x.p,0):'—'}</td><td>${eur(x.r+x.p,0)}</td><td class="warnc"><b>${x.tx?eur(x.tx,0):'—'}</b></td></tr>`).join('')}
-   ${excl.map(a=>`<tr class="muted"><td>${esc(a.name)}</td><td colspan="3" class="l">della società: niente tasse personali</td><td>—</td></tr>`).join('')}
-   <tr class="sep"><td><b>Totale</b></td><td><b>${eur(Y.real,0)}</b></td><td><b>${eur(Y.plan,0)}</b></td><td><b>${eur(Y.real+Y.plan,0)}</b></td><td class="warnc"><b>${eur(Y.due,0)}</b></td></tr></tbody></table></div></section>`;
-  h+=`<section class="card"><h2>Mese per mese · ${sel}</h2><div class="scroll"><table><thead><tr><th>Mese</th><th>Prelievi reali</th><th>Prelievi previsti</th>${accs.map(a=>`<th>Tasse ${esc(a.name)}</th>`).join('')}<th>Tasse del mese</th><th>Tasse cumulate</th></tr></thead><tbody>
-   ${rows.map(r=>`<tr class="${r.r||r.p?'':'muted'}"><td>${dl(r.m+'-01',{month:'long'})}</td><td>${r.r?eur(r.r):'—'}</td><td>${r.p?eur(r.p):'—'}</td>${r.pa.map(v=>`<td>${v?eur(v):'—'}</td>`).join('')}<td class="warnc">${r.tx?eur(r.tx):'—'}</td><td><b>${eur(r.cum)}</b></td></tr>`).join('')}
-   <tr class="sep"><td><b>Totale</b></td><td><b>${eur(Y.real)}</b></td><td><b>${eur(Y.plan)}</b></td>${PA.map(x=>`<td><b>${x.tx?eur(x.tx):'—'}</b></td>`).join('')}<td class="warnc"><b>${eur(Y.due)}</b></td><td></td></tr></tbody></table></div>
-   ${L.length?`<details><summary>Elenco dei prelievi del ${sel}</summary><table>${L.map(x=>`<tr class="${x.real?'':'muted'}"><td>${ds(x.k)} ${x.real?'<span class="tag gain">reale</span>':'<span class="tag">previsto</span>'}</td><td class="l">${esc(x.acc)}</td><td>${eur(x.a)}</td><td class="warnc">${eur(x.a*RATE())}</td></tr>`).join('')}</table></details>`:''}</section>`;
-  /* pagamento */
-  h+=`<section class="card"><h2>Pagamento delle tasse ${sel}</h2>${Y.paidE?`<p class="say"><b class="gain">Pagate il ${dy(Y.paidE.date)}: ${eur(num(Y.paidE.amount))}.</b></p><button class="b sm danger" data-act="taxUnpaid" data-y="${sel}">Annulla il pagamento</button>`:`<p class="say">Quando paghi, registralo qui: il previsionale del conto corrente userà la data e l'importo veri.</p>
-   <div class="form"><label class="f">Data del pagamento<input type="date" id="pd" value="${Y.payK}"></label><label class="f">Importo pagato (€)<input id="pa" inputmode="decimal" value="${vin(Math.round(Y.due*100)/100)}"></label></div><button class="b" data-act="taxPaid" data-y="${sel}">Segna come pagate</button>`}
-   <label class="chk" style="margin-top:14px"><input type="checkbox" data-bind="tax.inCash" data-type="bool" ${S.tax.inCash?'checked':''}>Metti il pagamento delle tasse nel previsionale del conto corrente (entro il 30 giugno dell'anno dopo)</label></section>`;
-  /* confronto */
-  h+=`<section class="card"><details><summary>Confronto: ${pct} sul risultato netto di trading del ${sel}</summary><p class="say">Risultato netto di ${accs.map(a=>esc(a.name)).join(' e ')} nel ${sel}: <b>${eurS(netR)}</b> reale${netP?` e <b>${eurS(netP)}</b> previsto da piano`:''}. Il ${pct} su questa base sarebbe <b>${eur(Math.max(0,netR+netP)*RATE())}</b>, contro <b>${eur(Y.due)}</b> calcolato sui prelievi. Ti è utile come riferimento quando parli con il commercialista.</p></details></section>`;
+  const mrows=[];for(let mo=1;mo<=12;mo++){const m=sel+'-'+String(mo).padStart(2,'0');mrows.push({m,v:D.map(d=>({acc:d.accs.map(a=>sum(d.L.filter(x=>x.accId===a.id&&x.k.slice(0,7)===m),'a')*RATE(d.G.R)),tot:sum(d.L.filter(x=>x.k.slice(0,7)===m),'a')*RATE(d.G.R)}))})}
+  const cell=(v,c)=>`<td class="${c||''}">${v>0.005?eur(v,0):'—'}</td>`;
+  h+=`<section class="card"><h2>Mese per mese · ${sel}</h2><div class="scroll"><table><thead><tr><th>Mese</th>${D.map(d=>d.accs.map(a=>`<th>${esc(a.name)}</th>`).join('')+`<th class="${d.G.cls}">${d.G.id==='pf'?'Personali':'Società'}</th>`).join('')}</tr></thead><tbody>
+   ${mrows.map(r=>`<tr class="${r.v.some(x=>x.tot>0.005)?'':'muted'}"><td>${dl(r.m+'-01',{month:'long'})}</td>${r.v.map((x,i)=>x.acc.map(v=>cell(v)).join('')+cell(x.tot,D[i].G.cls)).join('')}</tr>`).join('')}
+   <tr class="sep"><td><b>Totale</b></td>${D.map(d=>d.accs.map(a=>`<td><b>${eur(sum(d.L.filter(x=>x.accId===a.id),'a')*RATE(d.G.R),0)}</b></td>`).join('')+`<td class="${d.G.cls}"><b>${eur(d.Y.due,0)}</b></td>`).join('')}</tr></tbody></table></div></section>`;
+  /* dettaglio di un regime */
+  const rg=UI.tReg==='co'?'co':'pf',d=D.find(x=>x.G.id===rg),G=d.G,R=G.R,Y=d.Y,gap=d.owed-d.saved,pct=fmt(num(R.rate),0)+'%';
+  h+=`<h2 style="margin:22px 0 4px">Dettaglio</h2><div class="seg" style="max-width:420px;margin-bottom:10px">${D.map(x=>`<button class="${x.G.id===rg?'on':''}" data-act="tReg" data-r="${x.G.id}">${x.G.name}</button>`).join('')}</div>`;
+  h+=taxForecastCard(sel,d.YS,d.saved,d.owed,G);
+  const SV=(R.saved||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));
+  h+=`<section class="card"><h2>Messe da parte · ${G.short}</h2>
+   <p class="say">Oggi le tasse ${G.id==='co'?'della società ':''}maturate e non ancora pagate sono <b class="${G.cls}">${eur(d.owed)}</b>. Ti risultano messe da parte <b>${eur(d.saved)}</b>: ${Math.abs(gap)<0.5?'<b class="gain">sei in pari</b>.':gap>0?`mancano <b class="bad">${eur(gap)}</b> da recuperare.`:`hai <b class="gain">${eur(-gap)}</b> in più del necessario.`}${G.id==='pf'?' Sul conto corrente entra comunque l\'intero prelievo: qui tieni solo il conto di quanto è "dello Stato".':''}</p>
+   ${bar(d.owed>0?Math.min(1,d.saved/d.owed):1)}
+   <div class="form"><label class="f">Data<input type="date" id="td" value="${t}"></label><label class="f">Importo (€)<input id="ta" inputmode="decimal" placeholder="500"></label><label class="f">Operazione<select id="tk"><option value="1">Metto da parte</option><option value="-1">Uso la quota tasse</option></select></label><label class="f">Nota<input id="tn" placeholder="facoltativa"></label></div>
+   <button class="b p" data-act="taxSave" data-r="${rg}">Registra</button>
+   ${SV.length?`<table style="margin-top:12px">${SV.map(x=>`<tr><td>${ds(x.date)}</td><td class="l">${num(x.amount)>=0?'Messi da parte':'Usati'}${x.note?' · '+esc(x.note):''}</td><td class="${num(x.amount)>=0?'gain':'bad'}">${num(x.amount)>=0?'+':'−'}${eur(Math.abs(num(x.amount)))}</td><td><button class="b sm danger" data-act="taxDel" data-r="${rg}" data-id="${x.id}">✕</button></td></tr>`).join('')}</table>`:''}</section>`;
+  h+=`<section class="card"><h2>Pagamento ${G.id==='co'?'tasse società':'tasse personali'} ${sel}</h2>${Y.paidE?`<p class="say"><b class="gain">Pagate il ${dy(Y.paidE.date)}: ${eur(num(Y.paidE.amount))}.</b></p><button class="b sm danger" data-act="taxUnpaid" data-r="${rg}" data-y="${sel}">Annulla il pagamento</button>`:`<p class="say">Quando paghi, registralo qui${G.id==='pf'?': il previsionale del conto corrente userà la data e l\'importo veri':''}.</p>
+   <div class="form"><label class="f">Data del pagamento<input type="date" id="pd" value="${Y.payK}"></label><label class="f">Importo pagato (€)<input id="pa" inputmode="decimal" value="${vin(Math.round(Y.due*100)/100)}"></label></div><button class="b" data-act="taxPaid" data-r="${rg}" data-y="${sel}">Segna come pagate</button>`}
+   ${G.id==='pf'?`<label class="chk" style="margin-top:14px"><input type="checkbox" data-bind="tax.inCash" data-type="bool" ${S.tax.inCash?'checked':''}>Metti il pagamento delle tasse personali nel previsionale del conto corrente</label>`:''}</section>`;
+  let netR=0,netP=0;for(const a of d.accs){const st=accState(a);netR+=sum(st.jr.filter(x=>x.key.slice(0,4)===sel),'pnl');netP+=sum(st.proj.rows.filter(r=>r.key.slice(0,4)===sel),'profit')}
+  h+=`<section class="card"><details><summary>Confronto: ${pct} sul risultato netto di trading del ${sel}</summary><p class="say">Risultato netto di ${d.accs.map(a=>esc(a.name)).join(' e ')} nel ${sel}: <b>${eurS(netR)}</b> reale${netP?` e <b>${eurS(netP)}</b> previsto da piano`:''}. Il ${pct} su questa base sarebbe <b>${eur(Math.max(0,netR+netP)*RATE(R))}</b>, contro <b>${eur(Y.due)}</b> calcolato sui prelievi. Ti è utile come riferimento quando parli con il commercialista.</p></details></section>`;
+  /* aliquote e scadenze */
+  const MN=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+  h+=`<section class="card"><h2>Aliquote e scadenze</h2><p class="note">La scadenza è il giorno dell'anno dopo entro cui paghi le tasse sui prelievi dell'anno.</p>
+   ${D.map(({G})=>{const[mm,dd]=G.R.payDay.split('-');return`<div class="form"><label class="f">${G.name} (%)<input data-bind="${G.id==='pf'?'tax':'taxCo'}.rate" data-type="num" inputmode="decimal" value="${vin(G.R.rate)}"></label>
+     <label class="f">Scadenza: giorno<select data-payday="${G.id}" data-part="d">${Array.from({length:31},(_,i)=>String(i+1).padStart(2,'0')).map(x=>`<option ${x===dd?'selected':''}>${x}</option>`).join('')}</select></label>
+     <label class="f">mese<select data-payday="${G.id}" data-part="m">${MN.map((x,i)=>{const v=String(i+1).padStart(2,'0');return`<option value="${v}" ${v===mm?'selected':''}>${x}</option>`}).join('')}</select></label></div>`}).join('')}</section>`;
   return h;
 }
-
 /* =========================================================
    IMPOSTAZIONI (ex "Altro")
    ========================================================= */
@@ -1126,6 +1140,7 @@ document.addEventListener('input',e=>{if(e.target.id==='netv'){UI.nVal=e.target.
 document.addEventListener('change',e=>{const el=e.target;
   if(el.dataset.bind){const ty=el.dataset.type;setPath(el.dataset.bind,ty==='num'?num(el.value):ty==='numopt'?(el.value.trim()===''?null:num(el.value)):ty==='bool'?el.checked:el.value);save();render();return}
   if(el.dataset.pos!==undefined){const P=S.projects,from=+el.dataset.pos,to=Math.max(0,Math.min(P.length-1,Math.round(num(el.value))-1));if(to!==from){const[x]=P.splice(from,1);P.splice(to,0,x);UI.pOpen=null;save()}render();return}
+  if(el.dataset.payday){const TR=regOf(el.dataset.payday).R,[mm,dd]=TR.payDay.split('-');TR.payDay=el.dataset.part==='m'?el.value+'-'+dd:mm+'-'+el.value;save();render();return}
   if(el.dataset.pdate!==undefined){S.projects[+el.dataset.pdate].planDate=el.value;save();render();return}
   if(el.dataset.wd){const acc=S.accounts[+el.dataset.i];acc.wDest[el.dataset.wd]=el.value;for(const m of (el.dataset.moved||'').split(',').filter(Boolean))acc.wDest[m]=el.value;save();render();return}
   if(el.dataset.w){const acc=S.accounts[+el.dataset.i],v=Math.max(0,num(el.value)),k=el.dataset.w,mv=(el.dataset.moved||'').split(',').filter(Boolean);let d=acc.wDest[k];for(const m of mv){if(!d&&acc.wDest[m])d=acc.wDest[m];delete acc.withdrawals[m];delete acc.wDest[m]}if(v){acc.withdrawals[k]=v;if(d)acc.wDest[k]=d}else{delete acc.withdrawals[k];delete acc.wDest[k]}save();render();return}
@@ -1154,7 +1169,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
     if(d.from&&d.from!==d.k)delete acc.journal[d.from];UI.jDup=null;UI.jEdit=null;UI.tryEq=null;go();return}
   case'jDupNo':UI.jDup=null;break;
   case'editJ':UI.jEdit=b.dataset.k;window.scrollTo(0,0);break;
-  case'netMode':{const was=(UI.nMode||'net'),m=b.dataset.m;if(was!==m){const R=num(S.tax.rate)/100,x=num(UI.nVal??'10000');UI.nVal=String(m==='gross'?Math.ceil(x/(1-R)*100-1e-6)/100:Math.floor(x*(1-R)*100+1e-6)/100).replace('.',',')}UI.nMode=m;break}
+  case'netMode':{const was=(UI.nMode||'net'),m=b.dataset.m;if(was!==m){const R=num(regOf(UI.nReg).R.rate)/100,x=num(UI.nVal??'10000');UI.nVal=String(m==='gross'?Math.ceil(x/(1-R)*100-1e-6)/100:Math.floor(x*(1-R)*100+1e-6)/100).replace('.',',')}UI.nMode=m;break}
+  case'netReg':UI.nReg=b.dataset.r;break;
   case'netChip':UI.nVal=b.dataset.v;break;
   case'cancelJ':UI.jEdit=null;UI.jDup=null;break;
   case'delJ':if(confirm('Eliminare la giornata del '+dy(b.dataset.k)+'?')){delete S.accounts[+b.dataset.i].journal[b.dataset.k];go()}return;
@@ -1191,10 +1207,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
   case'addHol':{const v=document.getElementById('holNew').value;if(v&&!S.holidays.includes(v)){S.holidays.push(v);S.holidays.sort()}go();return}
   case'applySug':{const A=advisor();if(A){const map=Object.fromEntries(S.projects.map(p=>[p.id,p])),rest=S.projects.filter(p=>!A.sug.includes(p.id));S.projects=[...A.sug.map(i=>map[i]),...rest];UI.pOpen=null;go()}return}
   case'tYear':UI.tYear=b.dataset.y;break;
-  case'taxSave':{const a=num(document.getElementById('ta').value);if(!(a>0)){alert('Scrivi l\'importo.');return}S.tax.saved.push({id:uid(),date:document.getElementById('td').value||today(),amount:a*(+document.getElementById('tk').value),note:document.getElementById('tn').value.trim()});go();return}
-  case'taxDel':S.tax.saved=S.tax.saved.filter(x=>x.id!==b.dataset.id);go();return;
-  case'taxPaid':{const a=num(document.getElementById('pa').value),d=document.getElementById('pd').value;if(!(a>0)||!d){alert('Scrivi data e importo.');return}S.tax.paid=(S.tax.paid||[]).filter(p=>p.year!==b.dataset.y);S.tax.paid.push({year:b.dataset.y,date:d,amount:a});go();return}
-  case'taxUnpaid':S.tax.paid=S.tax.paid.filter(p=>p.year!==b.dataset.y);go();return;
+  case'taxSave':{const TR=regOf(b.dataset.r).R,a=num(document.getElementById('ta').value);if(!(a>0)){alert('Scrivi l\'importo.');return}TR.saved.push({id:uid(),date:document.getElementById('td').value||today(),amount:a*(+document.getElementById('tk').value),note:document.getElementById('tn').value.trim()});go();return}
+  case'taxDel':{const TR=regOf(b.dataset.r).R;TR.saved=TR.saved.filter(x=>x.id!==b.dataset.id);go();return}
+  case'tAcc':UI.tAcc=b.dataset.a;break;
+  case'tReg':UI.tReg=b.dataset.r;break;
+  case'taxPaid':{const TR=regOf(b.dataset.r).R,a=num(document.getElementById('pa').value),d=document.getElementById('pd').value;if(!(a>0)||!d){alert('Scrivi data e importo.');return}TR.paid=(TR.paid||[]).filter(p=>p.year!==b.dataset.y);TR.paid.push({year:b.dataset.y,date:d,amount:a});go();return}
+  case'taxUnpaid':{const TR=regOf(b.dataset.r).R;TR.paid=TR.paid.filter(p=>p.year!==b.dataset.y);go();return}
   case'cloudNow':if(window.cloudPushNow)window.cloudPushNow().then(render);return;
   case'cloudOut':if(window.cloudLogout)window.cloudLogout();return;
   case'clearToday':S.todayOverride='';go();return;
