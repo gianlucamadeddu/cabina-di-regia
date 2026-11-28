@@ -1033,13 +1033,15 @@ function taxForecastCard(sel,YS,saved,owed,G){const R=G.R,cl=G.cls;
 function netOut(){const NG=regOf(UI.nReg),TR=NG.R,tc=NG.cls,R=num(TR.rate)/100,x=Math.max(0,num(UI.nVal??'10000')),pct=fmt(num(TR.rate),0)+'%',pn=fmt(100-num(TR.rate),0)+'%';
   const gross=n=>Math.ceil(n/(1-R)*100-1e-6)/100,netOf=g=>Math.floor(g*(1-R)*100+1e-6)/100,isNet=(UI.nMode||'net')==='net';
   const g=isNet?gross(x):x,n=netOf(g),t=Math.round((g-n)*100)/100,w=g>0?n/g*100:100-num(TR.rate);
-  const gr=Math.ceil(g/50-1e-9)*50,nr=netOf(gr),nt=Math.floor(n/100)*100;
+  const ST=100,up=Math.ceil(g/ST-1e-9)*ST,dn=Math.floor(g/ST+1e-9)*ST,nUp=netOf(up),nDn=netOf(dn),nt=Math.floor(n/100)*100,isRound=Math.abs(g-up)<0.005;
   return`<div class="note" style="margin-top:14px">${isNet?'Devi prelevare dal conto trading':'Ti resta in tasca'}</div>
    <div class="netbig">${eur(isNet?g:n)}</div>
    <div class="netbar" style="background:${NG.col}"><i style="width:${w}%"></i><b></b></div>
    <div class="netrow"><span class="note">Netto in tasca · ${pn}</span><span class="note">Tasse · ${pct}</span></div>
    <div class="netrow" style="font-size:18px;font-weight:600"><span class="gain">${eur(n)}</span><span class="${tc}">${eur(t)}</span></div>
-   ${x>0?`<div class="netround">${isNet?`Cifra tonda: preleva <b>${eur(gr,0)}</b> → in tasca <span class="gain">${eur(nr)}</span>, tasse <span class="${tc}">${eur(gr-nr)}</span>`:nt>0?`Per avere in tasca una cifra tonda di <b>${eur(nt,0)}</b> ti basta prelevare <b>${eur(gross(nt))}</b>`:''}</div>`:''}
+   ${x>0&&isNet?`<div class="netround"><b>Il broker accetta solo multipli di 100 €.</b> ${isRound?`${eur(up,0)} è già una cifra che puoi prelevare.`:`Scegli tu:`}
+     ${isRound?'':`<div style="margin-top:6px">▲ Per eccesso: preleva <b>${eur(up,0)}</b> → in tasca <span class="gain">${eur(nUp)}</span> <span class="note">(+${eur(nUp-x)})</span></div>
+     ${dn>0?`<div style="margin-top:4px">▼ Per difetto: preleva <b>${eur(dn,0)}</b> → in tasca <span class="gain">${eur(nDn)}</span> <span class="note">(−${eur(x-nDn)})</span></div>`:''}`}</div>`:x>0&&g%100>0.005?`<div class="netround"><b>Attenzione:</b> il broker accetta solo multipli di 100 €. Prelievi possibili vicini: <b>${eur(dn,0)}</b> (in tasca ${eur(nDn)}) o <b>${eur(up,0)}</b> (in tasca ${eur(nUp)}).</div>`:''}
    <p class="say" style="margin-top:12px">${x<=0?'Scrivi una cifra per vedere il calcolo.':isNet?`Per avere <b class="gain">${eur(x)}</b> in tasca devi prelevare <b>${eur(g)}</b>. Di questi, <b class="${tc}">${eur(t)}</b> sono tasse ${NG.id==='co'?'della società ':''}da mettere da parte. La formula è semplice: netto ÷ ${fmt(1-R,2)}.`:`Se prelevi <b>${eur(g)}</b>, in tasca ti restano <b class="gain">${eur(n)}</b> e <b class="${tc}">${eur(t)}</b> vanno allo Stato.`}</p>`}
 function pageNetto(){const isNet=(UI.nMode||'net')==='net',C=[1000,3000,5000,10000,20000,50000];
   const NG=regOf(UI.nReg);
