@@ -57,7 +57,7 @@ h3{font-size:14px;margin:0 0 8px;color:var(--mute);font-weight:600}
 .card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px}
 .say{font-size:16px;line-height:1.75;margin:6px 0}
 .say b{color:var(--strong)}
-.gain,.say b.gain{color:var(--gain)}.taxc{color:var(--tax)}.taxbox{background:var(--tax-soft);border:1px solid var(--tax-line);border-radius:8px;padding:6px 10px;margin:8px 0 4px}.taxbox .l{color:var(--tax);font-weight:600}.taxbox small{display:block;color:var(--tax);opacity:.85;font-size:12px}.bad,.say b.bad{color:var(--bad)}.warnc,.say b.warnc{color:var(--warn)}
+.gain,.say b.gain{color:var(--gain)}.taxc{color:var(--tax)}.taxbox{background:var(--tax-soft);border:1px solid var(--tax-line);border-radius:8px;padding:6px 10px;margin:8px 0 4px}.taxbox .l{color:var(--tax);font-weight:600}.taxbox .l.sub{font-weight:400;font-size:13px;padding:1px 0 1px 8px;opacity:.9}.taxbox small{display:block;color:var(--tax);opacity:.85;font-size:12px}.bad,.say b.bad{color:var(--bad)}.warnc,.say b.warnc{color:var(--warn)}
 .tag{display:inline-block;font-size:11px;font-weight:500;padding:3px 9px;border-radius:20px;background:var(--panel2);color:var(--mute);white-space:nowrap}
 .tag.acc{background:var(--acc-soft);color:var(--acc)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.gain{background:var(--gain-soft);color:var(--gain)}
 .kgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
@@ -600,9 +600,12 @@ function tabPiano(acc,st,i){
   return h;
 }
 function tabDiario(acc,st,i){
-  const t=today(),ed=UI.jEdit&&acc.journal[UI.jEdit]?acc.journal[UI.jEdit]:null,dk=UI.jEdit||(t>=acc.start?t:acc.start);
+  const t=today(),dup=UI.jDup&&UI.jDup.acc===acc.id?UI.jDup:null,ed0=UI.jEdit&&acc.journal[UI.jEdit]?acc.journal[UI.jEdit]:null,ed=dup?dup.r:ed0,dk=dup?dup.k:UI.jEdit||(t>=acc.start?t:acc.start);
+  const pnlOf=x=>num(x.man)+num(x.ea),old=dup?acc.journal[dup.k]:null,dupBox=old?`<div class="alert" style="margin-top:12px"><b>Hai già registrato il ${dy(dup.k)}:</b> risultato <b class="${pnlOf(old)>=0?'gain':'bad'}">${eurS(pnlOf(old))}</b> (manuale ${eur(num(old.man))}, EA ${eur(num(old.ea))})${num(old.wd)?`, prelievo ${eur(num(old.wd))}`:''}${num(old.dep)?`, versamento ${eur(num(old.dep))}`:''}.<br>Cosa vuoi fare con i nuovi valori (risultato <b class="${pnlOf(dup.r)>=0?'gain':'bad'}">${eurS(pnlOf(dup.r))}</b>)?
+   <ul style="margin:6px 0 8px 18px;padding:0"><li><b>Somma</b>: il giorno diventa <b class="${pnlOf(old)+pnlOf(dup.r)>=0?'gain':'bad'}">${eurS(pnlOf(old)+pnlOf(dup.r))}</b>${num(dup.r.wd)||num(old.wd)?`, prelievo ${eur(num(old.wd)+num(dup.r.wd))}`:''}.</li><li><b>Sostituisci</b>: resta solo <b>${eurS(pnlOf(dup.r))}</b>, quello di prima si cancella.</li></ul>
+   <div class="row"><button class="b p" data-act="jDupSum">Somma</button><button class="b" data-act="jDupRep">Sostituisci</button><button class="b" data-act="jDupNo">Annulla</button></div></div>`:'';
   const jr=st.jr,pos=jr.filter(x=>x.pnl>0).length,neg=jr.filter(x=>x.pnl<0).length;
-  let h=`<section class="card"><h2>${ed?'Correggi giornata':'Registra la giornata'}</h2>
+  let h=`<section class="card"><h2>${ed0&&!dup?'Correggi giornata':'Registra la giornata'}</h2>
    <div class="form"><label class="f">Data<input type="date" id="jd" value="${dk}"></label>
    <label class="f">Manuale netto (€)<input id="jm" inputmode="decimal" value="${vin(ed?.man??'')}" placeholder="0"></label>
    <label class="f">EA netto (€)<input id="je" inputmode="decimal" value="${vin(ed?.ea??'')}" placeholder="0"></label>
@@ -610,7 +613,7 @@ function tabDiario(acc,st,i){
    <label class="f">Versamento (€)<input id="jdep" inputmode="decimal" value="${vin(ed?.dep??'')}" placeholder="0"></label>
    <label class="f">Destinazione del prelievo${destSel('id="jdest"',ed?.dest||acc.defaultDest,acc)}</label>
    <label class="f wide">Note<input id="jn" value="${esc(ed?.note??'')}"></label></div>
-   <div class="row"><button class="b p" data-act="saveJ" data-i="${i}">Salva giornata</button>${ed?`<button class="b" data-act="cancelJ">Annulla</button>`:''}</div>
+   ${dupBox||`<div class="row"><button class="b p" data-act="saveJ" data-i="${i}">Salva giornata</button>${ed0?`<button class="b" data-act="cancelJ">Annulla</button>`:''}</div>`}
    <p class="note">Il risultato può essere negativo (es. −35,50). Se scegli "Conto corrente", il prelievo arriva sul conto personale dopo ${S.cash.delay} giorni.</p></section>`;
   h+=`<section class="card"><h2>Com'è andata finora</h2><p class="say">${jr.length?`Hai registrato <b>${jr.length}</b> giornate: <b class="gain">${pos} positive</b> e <b class="bad">${neg} negative</b>. Risultato netto di trading <b class="${sum(jr,'pnl')>=0?'gain':'bad'}">${eurS(sum(jr,'pnl'))}</b>, prelievi <b>${eur(sum(jr,'wd'))}</b>. Capitale attuale <b>${eur(st.eq)}</b>${st.dev!=null?`, cioè <b class="${st.dev>=0?'gain':'bad'}">${eurS(st.dev)}</b> rispetto al piano`:''}.`:'Nessuna giornata registrata. Quando inizi, registra ogni sera il risultato netto: l\'app ricalcola lotti, piano e conto corrente.'}</p>
    ${jr.length?`<div class="scroll"><table><thead><tr><th>Data</th><th>Manuale</th><th>EA</th><th>Totale</th><th>Prelievo</th><th class="l">Verso</th><th>Versamento</th><th>Equity</th><th>Piano</th><th class="l">Note</th><th></th></tr></thead><tbody>
@@ -791,7 +794,7 @@ function pageCassa(){
   if(UI.cashTab==='mesi'){
     /* riepilogo mensile: solo totali; i progetti NON sono scalati, così decidi tu quando farli */
     const cu=num(c.cushion),t0=c.startDate>t?c.startDate:t;let m=add(t0,1).slice(0,7),out='';
-    const TW=taxWithdrawals(),rate=num(S.tax.rate)/100;
+    const TW=taxWithdrawals(),rate=num(S.tax.rate)/100,TAXACC=S.accounts.filter(a=>S.tax.accounts.includes(a.id));
     const openP=S.projects.filter(p=>!p.done&&p.useCash&&!p.planDate).map(p=>({p,rest:projState(p).rest})).filter(x=>x.rest>0.005);
     const line=(l,v,cl,sg)=>`<div class="l"><span>${l}</span><span class="${cl||''}">${sg||''}${eur(v)}</span></div>`;
     for(let i=0;i<30&&m<=cs.until.slice(0,7);i++){
@@ -799,7 +802,7 @@ function pageCassa(){
       if(ds_.length){
         const start=cs.baseAt(add(ds_[0].k,-1)),endK=ds_.at(-1).k,end=cs.baseAt(endK),ins=ds_.flatMap(d=>d.ins),outs=ds_.flatMap(d=>d.outs);
         const tr=sum(ins.filter(x=>x.src==='acc'),'a'),inn=sum(ins.filter(x=>x.src==='inn'),'a'),fx=sum(outs.filter(x=>x.src==='rec'),'a'),oth=sum(outs.filter(x=>(x.src==='item'&&!x.projId)||x.src==='tax'),'a'),pf=outs.filter(x=>(x.src==='proj'&&x.fixed)||(x.src==='item'&&x.projId));
-        const txM=sum(TW.filter(x=>x.k.slice(0,7)===m),'a')*rate,txY=sum(TW.filter(x=>x.k.slice(0,4)===m.slice(0,4)&&x.k.slice(0,7)<=m),'a')*rate;
+        const txA=TAXACC.map(ac=>({n:ac.name,v:sum(TW.filter(x=>x.k.slice(0,7)===m&&x.acc===ac.name),'a')*rate})),txM=sum(TW.filter(x=>x.k.slice(0,7)===m),'a')*rate,txY=sum(TW.filter(x=>x.k.slice(0,4)===m.slice(0,4)&&x.k.slice(0,7)<=m),'a')*rate;
         const free=Math.max(0,cs.freeAfter(endK)-cu),fit=openP.filter(x=>x.rest<=free+0.005);
         out+=`<div class="week ${m===t.slice(0,7)?'now':''}"><div class="l"><b style="font-size:15px">${dl(m+'-01',{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase())}</b>${m===t.slice(0,7)?'<span class="tag acc">questo mese</span>':''}</div>
          ${line('Sul conto a inizio mese',start)}
@@ -808,7 +811,7 @@ function pageCassa(){
          ${line('Spese fisse',fx,'bad','−')}
          ${oth?line('Altre uscite (extra e tasse)',oth,'bad','−'):''}${pf.length?line('Progetti: '+pf.map(x=>esc(x.l.replace('Progetto: ',''))).join(', '),sum(pf,'a'),'warnc','−'):''}
          <div class="l tot"><span>Giacenza a fine mese</span><span class="${end<0?'bad':''}">${eur(end)}</span></div>
-         ${txM>0.005||txY>0.005?`<div class="taxbox"><div class="l"><span>Tasse del mese (${num(S.tax.rate)}%)</span><span>${eur(txM)}</span></div><small>Da mettere da parte · nel ${m.slice(0,4)} finora ${eur(txY)}</small></div>`:''}
+         ${txM>0.005||txY>0.005?`<div class="taxbox"><div class="l"><span>Tasse del mese (${num(S.tax.rate)}%)</span><span>${eur(txM)}</span></div>${txA.map(x=>`<div class="l sub"><span>· ${esc(x.n)}</span><span>${x.v>0.005?eur(x.v):'—'}</span></div>`).join('')}<small>Da mettere da parte · nel ${m.slice(0,4)} finora ${eur(txY)}</small></div>`:''}
          <div class="l" style="margin-top:6px"><span><b>Puoi spendere per i progetti</b></span><span class="gain"><b>${eur(free)}</b></span></div>
          <div class="note" style="margin-top:4px">${openP.length&&sum(openP,'rest')<=free+0.005?`<b class="gain">Ci stanno tutti i progetti insieme</b> (${eur(sum(openP,'rest'),0)})`:fit.length?`Ci starebbe, da solo: ${fit.map(x=>`${esc(x.p.name)} (${eur(x.rest,0)})`).join(', ')}`:openP.length?'Nessun progetto ci sta ancora per intero.':''}</div></div>`;
       }
@@ -1016,10 +1019,16 @@ function pageTasse(){
    <button class="b p" data-act="taxSave">Registra</button>
    ${SV.length?`<table style="margin-top:12px">${SV.map(x=>`<tr><td>${ds(x.date)}</td><td class="l">${num(x.amount)>=0?'Messi da parte':'Usati'}${x.note?' · '+esc(x.note):''}</td><td class="${num(x.amount)>=0?'gain':'bad'}">${num(x.amount)>=0?'+':'−'}${eur(Math.abs(num(x.amount)))}</td><td><button class="b sm danger" data-act="taxDel" data-id="${x.id}">✕</button></td></tr>`).join('')}</table>`:''}</section>`;
   /* mese per mese */
-  const rows=[];let cum=0;for(let mo=1;mo<=12;mo++){const m=sel+'-'+String(mo).padStart(2,'0'),X=L.filter(x=>x.k.slice(0,7)===m),r=sum(X.filter(x=>x.real),'a'),p=sum(X.filter(x=>!x.real),'a');cum+=(r+p)*RATE();rows.push({m,r,p,tx:(r+p)*RATE(),cum})}
-  h+=`<section class="card"><h2>Mese per mese · ${sel}</h2><div class="scroll"><table><thead><tr><th>Mese</th><th>Prelievi reali</th><th>Prelievi previsti</th><th>Tasse del mese</th><th>Tasse cumulate</th></tr></thead><tbody>
-   ${rows.map(r=>`<tr class="${r.r||r.p?'':'muted'}"><td>${dl(r.m+'-01',{month:'long'})}</td><td>${r.r?eur(r.r):'—'}</td><td>${r.p?eur(r.p):'—'}</td><td class="warnc">${r.tx?eur(r.tx):'—'}</td><td><b>${eur(r.cum)}</b></td></tr>`).join('')}
-   <tr class="sep"><td><b>Totale</b></td><td><b>${eur(Y.real)}</b></td><td><b>${eur(Y.plan)}</b></td><td class="warnc"><b>${eur(Y.due)}</b></td><td></td></tr></tbody></table></div>
+  const rows=[];let cum=0;for(let mo=1;mo<=12;mo++){const m=sel+'-'+String(mo).padStart(2,'0'),X=L.filter(x=>x.k.slice(0,7)===m),r=sum(X.filter(x=>x.real),'a'),p=sum(X.filter(x=>!x.real),'a');cum+=(r+p)*RATE();rows.push({m,r,p,tx:(r+p)*RATE(),cum,pa:accs.map(a=>sum(X.filter(x=>x.acc===a.name),'a')*RATE())})}
+  const PA=accs.map(a=>{const X=L.filter(x=>x.acc===a.name),r=sum(X.filter(x=>x.real),'a'),p=sum(X.filter(x=>!x.real),'a');return{a,r,p,tx:(r+p)*RATE()}}),excl=S.accounts.filter(a=>!S.tax.accounts.includes(a.id));
+  h+=`<section class="card"><h2>Conto per conto · ${sel}</h2><p class="say">${PA.map(x=>x.r+x.p>0.005?`<b>${esc(x.a.name)}</b>: ${eur(x.r+x.p,0)} di prelievi, <b class="warnc">${eur(x.tx,0)}</b> di tasse.`:`<b>${esc(x.a.name)}</b>: nessun prelievo tassato nel ${sel}.`).join(' ')}${excl.length?` ${excl.map(a=>esc(a.name)).join(', ')}: esclus${excl.length>1?'i':'o'}, è della società.`:''}</p>
+   <div class="scroll"><table><thead><tr><th>Conto</th><th>Prelievi reali</th><th>Prelievi previsti</th><th>Totale prelievi</th><th>Tasse</th></tr></thead><tbody>
+   ${PA.map(x=>`<tr class="${x.r+x.p?'':'muted'}"><td>${esc(x.a.name)}</td><td>${x.r?eur(x.r,0):'—'}</td><td>${x.p?eur(x.p,0):'—'}</td><td>${eur(x.r+x.p,0)}</td><td class="warnc"><b>${x.tx?eur(x.tx,0):'—'}</b></td></tr>`).join('')}
+   ${excl.map(a=>`<tr class="muted"><td>${esc(a.name)}</td><td colspan="3" class="l">della società: niente tasse personali</td><td>—</td></tr>`).join('')}
+   <tr class="sep"><td><b>Totale</b></td><td><b>${eur(Y.real,0)}</b></td><td><b>${eur(Y.plan,0)}</b></td><td><b>${eur(Y.real+Y.plan,0)}</b></td><td class="warnc"><b>${eur(Y.due,0)}</b></td></tr></tbody></table></div></section>`;
+  h+=`<section class="card"><h2>Mese per mese · ${sel}</h2><div class="scroll"><table><thead><tr><th>Mese</th><th>Prelievi reali</th><th>Prelievi previsti</th>${accs.map(a=>`<th>Tasse ${esc(a.name)}</th>`).join('')}<th>Tasse del mese</th><th>Tasse cumulate</th></tr></thead><tbody>
+   ${rows.map(r=>`<tr class="${r.r||r.p?'':'muted'}"><td>${dl(r.m+'-01',{month:'long'})}</td><td>${r.r?eur(r.r):'—'}</td><td>${r.p?eur(r.p):'—'}</td>${r.pa.map(v=>`<td>${v?eur(v):'—'}</td>`).join('')}<td class="warnc">${r.tx?eur(r.tx):'—'}</td><td><b>${eur(r.cum)}</b></td></tr>`).join('')}
+   <tr class="sep"><td><b>Totale</b></td><td><b>${eur(Y.real)}</b></td><td><b>${eur(Y.plan)}</b></td>${PA.map(x=>`<td><b>${x.tx?eur(x.tx):'—'}</b></td>`).join('')}<td class="warnc"><b>${eur(Y.due)}</b></td><td></td></tr></tbody></table></div>
    ${L.length?`<details><summary>Elenco dei prelievi del ${sel}</summary><table>${L.map(x=>`<tr class="${x.real?'':'muted'}"><td>${ds(x.k)} ${x.real?'<span class="tag gain">reale</span>':'<span class="tag">previsto</span>'}</td><td class="l">${esc(x.acc)}</td><td>${eur(x.a)}</td><td class="warnc">${eur(x.a*RATE())}</td></tr>`).join('')}</table></details>`:''}</section>`;
   /* pagamento */
   h+=`<section class="card"><h2>Pagamento delle tasse ${sel}</h2>${Y.paidE?`<p class="say"><b class="gain">Pagate il ${dy(Y.paidE.date)}: ${eur(num(Y.paidE.amount))}.</b></p><button class="b sm danger" data-act="taxUnpaid" data-y="${sel}">Annulla il pagamento</button>`:`<p class="say">Quando paghi, registralo qui: il previsionale del conto corrente userà la data e l'importo veri.</p>
@@ -1106,9 +1115,15 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
   case'cashTab':UI.cashTab=b.dataset.tab;break;
   case'resetTry':UI.tryEq=null;break;
   case'saveJ':{const acc=S.accounts[+b.dataset.i],k=document.getElementById('jd').value;if(!k||k<acc.start){alert('La data deve essere uguale o successiva all\'inizio del conto ('+dy(acc.start)+').');return}
-    const r={man:num(jm.value),ea:num(je.value),wd:Math.max(0,num(jw.value)),dep:Math.max(0,num(jdep.value)),note:jn.value.trim(),dest:document.getElementById('jdest').value};if(UI.jEdit&&UI.jEdit!==k)delete acc.journal[UI.jEdit];acc.journal[k]=r;UI.jEdit=null;UI.tryEq=null;go();return}
+    const r={man:num(jm.value),ea:num(je.value),wd:Math.max(0,num(jw.value)),dep:Math.max(0,num(jdep.value)),note:jn.value.trim(),dest:document.getElementById('jdest').value};if(acc.journal[k]&&UI.jEdit!==k){UI.jDup={acc:acc.id,k,r,from:UI.jEdit||null};break}
+    if(UI.jEdit&&UI.jEdit!==k)delete acc.journal[UI.jEdit];acc.journal[k]=r;UI.jEdit=null;UI.tryEq=null;go();return}
+  case'jDupSum':case'jDupRep':{const d=UI.jDup,acc=S.accounts.find(a=>a.id===d.acc),o=acc.journal[d.k],r=d.r;
+    if(A==='jDupSum')acc.journal[d.k]={man:num(o.man)+num(r.man),ea:num(o.ea)+num(r.ea),wd:num(o.wd)+num(r.wd),dep:num(o.dep)+num(r.dep),note:[o.note,r.note].filter(Boolean).join(' · '),dest:num(r.wd)?r.dest:(o.dest||r.dest)};
+    else acc.journal[d.k]=r;
+    if(d.from&&d.from!==d.k)delete acc.journal[d.from];UI.jDup=null;UI.jEdit=null;UI.tryEq=null;go();return}
+  case'jDupNo':UI.jDup=null;break;
   case'editJ':UI.jEdit=b.dataset.k;window.scrollTo(0,0);break;
-  case'cancelJ':UI.jEdit=null;break;
+  case'cancelJ':UI.jEdit=null;UI.jDup=null;break;
   case'delJ':if(confirm('Eliminare la giornata del '+dy(b.dataset.k)+'?')){delete S.accounts[+b.dataset.i].journal[b.dataset.k];go()}return;
   case'clearW':if(confirm('Azzerare tutti i prelievi del piano di questo conto?')){S.accounts[+b.dataset.i].withdrawals={};go()}return;
   case'align':{const v=document.getElementById('align').value;if(v.trim()===''){alert('Scrivi il saldo.');return}S.cash.startDate=today();S.cash.startBalance=num(v);go();return}
