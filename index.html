@@ -420,8 +420,8 @@ function cashSim(){
   const sufMin=new Array(days.length);for(let i=days.length-1,m=Infinity;i>=0;i--){m=Math.min(m,days[i].bal);sufMin[i]=m}
   let F=0;
   days.forEach((d,i)=>{
-    if(d.k>t){while(queue.length&&sufMin[i]-F-num(queue[0].cost)>=num(c.cushion)){const p=queue.shift();F+=num(p.cost);funded[p.id]=d.k;d.outs.push({a:num(p.cost),l:'Progetto: '+p.name,src:'proj'})}}
-    d.base=d.bal;d.bal-=F;
+    if(d.k>t){while(queue.length&&sufMin[i]-F-num(queue[0].cost)>=num(c.cushion)){const p=queue.shift();F+=num(p.cost);funded[p.id]=d.k}}
+    d.base=d.bal;
     if(d.k>=t&&d.bal<0&&!neg)neg=d.k;
     if(d.k>=t&&(low===null||d.bal<low.bal))low={k:d.k,bal:d.bal};
   });
@@ -485,7 +485,7 @@ function pageOggi(){
   if(cs.neg)al.push(['bad',`<b>Conto corrente</b>: secondo la proiezione ${dl(cs.neg)} il saldo va sotto zero. Anticipa un prelievo o sposta una spesa.`]);
   const g=(D(t).getUTCDay()+6)%7,sun=add(t,6-g),wk=cs.days.filter(d=>d.k>t&&d.k<=sun),wOut=wk.flatMap(d=>d.outs.filter(o=>o.src!=='proj')),wIn=wk.flatMap(d=>d.ins);
   const nextIn=cs.days.find(d=>d.k>t&&d.ins.some(i=>i.src==='acc'));
-  const nextProj=S.projects.filter(p=>p.useCash&&!p.done&&projState(p).rest>0)[0];
+  const nextProj=S.projects.filter(p=>p.useCash&&!p.done&&!p.planDate&&projState(p).rest>0)[0];
   let h=`<h1>${dl(t).replace(/^./,c=>c.toUpperCase())}</h1><p class="sub">Ecco come stanno le cose oggi.</p>`;
   h+=al.map(([c,x])=>`<div class="alert ${c}">${x}</div>`).join('');
   for(const st of sts){const{acc}=st;
@@ -495,7 +495,7 @@ function pageOggi(){
   h+=`<section class="card"><div class="card-h"><h2 style="margin:0">Conto corrente</h2><span class="tag">cuscinetto ${eur(S.cash.cushion,0)}</span></div>
    <p class="say">Sul conto corrente hai <b>${eur(cs.balToday)}</b>. ${wOut.length?`Da qui a domenica escono <b class="bad">${eur(sum(wOut,'a'))}</b> (${wOut.map(o=>esc(o.l)).join(', ')})`:'Da qui a domenica non ci sono uscite previste'}${wIn.length?` ed entrano <b class="gain">${eur(sum(wIn,'a'))}</b>`:''}: domenica avrai <b>${eur(cs.balAt(sun))}</b>. ${nextIn?`Il prossimo accredito da trading è <b>${eur(sum(nextIn.ins.filter(i=>i.src==='acc'),'a'))}</b> ${dl(nextIn.k)}.`:'Non ci sono accrediti da trading in programma.'} ${needSentence(cs)} ${taxOwedAt(t)>0.5?`Quota tasse maturata: <b class="warnc">${eur(taxOwedAt(t))}</b>, messe da parte ${eur(taxSaved())}.`:''}</p>
    <div class="row"><button class="b sm" data-act="nav" data-page="cassa">Apri conto corrente</button><button class="b sm p" data-act="goInn">+ Innesto</button></div></section>`;
-  if(nextProj){const fd=cs.funded[nextProj.id];h+=`<section class="card"><h2>Prossimo progetto</h2><p class="say"><b>${esc(nextProj.name)}</b> (${eur(nextProj.cost)}): ${fd?`con il piano attuale lo finanzi <b class="gain">${dl(fd)}</b>, lasciando intatto il cuscinetto.`:'con il piano attuale <b class="bad">non si riesce a finanziare</b> entro l\'orizzonte della proiezione.'}</p>${bar(Math.max(0,cs.balToday-S.cash.cushion)/nextProj.cost)}<span class="note">Avanzo oltre il cuscinetto oggi: ${eur(Math.max(0,cs.balToday-S.cash.cushion))}</span><div class="row" style="margin-top:10px"><button class="b sm" data-act="nav" data-page="progetti">Tutti i progetti</button></div></section>`;}
+  if(nextProj){const fd=cs.funded[nextProj.id];h+=`<section class="card"><h2>Prossimo progetto</h2><p class="say"><b>${esc(nextProj.name)}</b> (${eur(nextProj.cost)}): ${fd?`l'app ti suggerisce di farlo da <b class="gain">${dl(fd)}</b>, lasciando intatto il cuscinetto. Quando decidi, dagli una data nella pagina Progetti.`:'con il piano attuale <b class="bad">non si riesce a finanziare</b> entro l\'orizzonte della proiezione.'}</p>${bar(Math.max(0,cs.balToday-S.cash.cushion)/nextProj.cost)}<span class="note">Avanzo oltre il cuscinetto oggi: ${eur(Math.max(0,cs.balToday-S.cash.cushion))}</span><div class="row" style="margin-top:10px"><button class="b sm" data-act="nav" data-page="progetti">Tutti i progetti</button></div></section>`;}
   return h;
 }
 
@@ -740,7 +740,7 @@ function pageCassa(){
        ${ins.map(o=>`<div class="l"><span>${ds(o.k)} · ${esc(o.l)}</span><span class="gain">+${eur(o.a)}</span></div>`).join('')}
        ${outs.map(o=>`<div class="l"><span>${ds(o.k)} · ${esc(o.l)}</span><span class="${o.src==='proj'?'warnc':'bad'}">−${eur(o.a)}</span></div>`).join('')||'<div class="l"><span>Nessuna uscita</span><span></span></div>'}
        <div class="l tot"><span>Avanzo a fine settimana</span><span class="${end<0?'bad':''}">${eur(end)}</span></div></div>`;}
-    h+=`</div><p class="note">In arancione i pagamenti dei progetti che la proiezione riesce a finanziare.</p>`;
+    h+=`</div><p class="note">In arancione i progetti a cui hai dato una data (pagina Progetti, campo "La faccio il") o che hai segnato come fatti.</p>`;
   }
   if(UI.cashTab==='prev'){
     /* previsionale mese per mese */
@@ -753,7 +753,7 @@ function pageCassa(){
     const mL=k=>dl(k+'-01',{month:'long',year:'numeric'});
     h+=`<section class="card"><h2>Il previsionale in parole semplici</h2>
      ${rows.length?`<p class="say">Da oggi a fine ${mL(last.m)} entrano <b class="gain">${eur(IN,0)}</b> (prelievi ${eur(sum(rows,'tr'),0)}${sum(rows,'inn')?`, innesti ${eur(sum(rows,'inn'),0)}`:''}) ed escono <b class="bad">${eur(OUT,0)}</b> tra spese fisse, spese extra e tasse${PR?`, più <b class="warnc">${eur(PR,0)}</b> di progetti`:''}. A fine ${mL(last.m)} sul conto avrai <b>${eur(last.end,0)}</b>${last.quota>0.5?`, di cui <b class="warnc">${eur(last.quota,0)}</b> di quota tasse ancora da pagare`:''}. In media il conto cresce di <b>${eur(avg,0)}</b> al mese.</p>
-     <p class="say">${now>0?`Oggi puoi programmare nuove spese fino a <b class="gain">${eur(now,0)}</b> senza mai scendere sotto il cuscinetto di ${eur(cu,0)}, tasse e progetti già in lista compresi.`:`Per ora <b>non conviene programmare nuove spese</b>: ${cs.low?`${dl(cs.low.k)} il conto scende a <b class="bad">${eur(cs.low.bal,0)}</b>, sotto il cuscinetto di ${eur(cu,0)}`:'il conto resta sotto il cuscinetto'}. Guarda la colonna "Puoi programmare": ti dice da quale mese si libera spazio.`}</p>`:'<p class="say">Non ci sono mesi da prevedere.</p>'}
+     <p class="say">${now>0?`Oggi puoi programmare nuove spese fino a <b class="gain">${eur(now,0)}</b> senza mai scendere sotto il cuscinetto di ${eur(cu,0)}, tasse e progetti con data compresi.`:`Per ora <b>non conviene programmare nuove spese</b>: ${cs.low?`${dl(cs.low.k)} il conto scende a <b class="bad">${eur(cs.low.bal,0)}</b>, sotto il cuscinetto di ${eur(cu,0)}`:'il conto resta sotto il cuscinetto'}. Guarda la colonna "Puoi programmare": ti dice da quale mese si libera spazio.`}</p>`:'<p class="say">Non ci sono mesi da prevedere.</p>'}
      <div class="kgrid"><div class="k"><span>Sul conto oggi</span><strong>${eur(cs.balToday)}</strong></div><div class="k"><span>Spese fino al prossimo accredito</span><strong class="${cs.balToday<n.n1?'bad':''}">${eur(n.n1)}</strong><small class="note">${n.nx?dl(n.nx.k,{day:'numeric',month:'short'}):''}</small></div><div class="k"><span>Spese fino a fine mese</span><strong>${eur(n.n2)}</strong></div><div class="k"><span>Puoi programmare oggi</span><strong class="gain">${eur(now,0)}</strong></div></div></section>
      <section class="card"><h2>Mese per mese</h2><p class="note">"Puoi programmare" = quanto puoi spendere in più da fine mese senza mai scendere sotto il cuscinetto nei mesi successivi. "Quota tasse" = 26% dei prelievi già maturato e non ancora pagato: è sul conto, ma è dello Stato.</p>
      <div class="scroll"><table><thead><tr><th>Mese</th><th>Inizio mese</th><th>+ Prelievi</th><th>+ Innesti</th><th>− Spese fisse</th><th>− Spese extra</th><th>− Tasse</th><th class="l">− Progetti</th><th>Fine mese</th><th>Variazione</th><th>Quota tasse</th><th>Puoi programmare</th></tr></thead><tbody>
