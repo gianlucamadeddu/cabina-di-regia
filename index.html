@@ -390,7 +390,7 @@ function occurs(r,k){if(r.from&&k<r.from)return false;if(r.to&&k>r.to)return fal
 function cashSim(){
   if(cache._cash)return cache._cash;
   const t=today(),c=S.cash,ev={},addEv=(k,o)=>(ev[k]=ev[k]||[]).push(o);
-  let until=add(t,200);
+  let until=add(t,200);const yEnd=(+t.slice(0,4)+1)+'-12-31';if(yEnd>until)until=yEnd;
   for(const acc of S.accounts){
     const st=accState(acc);
     if(acc.defaultDest==='cash'&&acc.end>until)until=acc.end;
@@ -416,14 +416,17 @@ function cashSim(){
   let F=0;
   days.forEach((d,i)=>{
     if(d.k>t){while(queue.length&&sufMin[i]-F-num(queue[0].cost)>=num(c.cushion)){const p=queue.shift();F+=num(p.cost);funded[p.id]=d.k;d.outs.push({a:num(p.cost),l:'Progetto: '+p.name,src:'proj'})}}
-    d.bal-=F;
+    d.base=d.bal;d.bal-=F;
     if(d.k>=t&&d.bal<0&&!neg)neg=d.k;
     if(d.k>=t&&(low===null||d.bal<low.bal))low={k:d.k,bal:d.bal};
   });
   const balAt=k=>{let b=num(c.startBalance);for(const d of days){if(d.k<=k)b=d.bal;else break}return b};
   const minFrom=new Array(days.length);for(let i=days.length-1,m=Infinity;i>=0;i--){m=Math.min(m,days[i].bal);minFrom[i]=m}
+  const minBase=new Array(days.length);for(let i=days.length-1,m=Infinity;i>=0;i--){m=Math.min(m,days[i].base);minBase[i]=m}
+  const baseAt=k=>{let b=num(c.startBalance);for(const d of days){if(d.k<=k)b=d.base;else break}return b};
+  const freeAfter=k=>{const i=days.findIndex(d=>d.k>k);return i<0?baseAt(k):Math.min(baseAt(k),minBase[i])};
   const minAfter=k=>{const i=days.findIndex(d=>d.k>=k);return i<0?balAt(k):minFrom[i]};
-  return cache._cash={days,balAt,balToday:balAt(t),funded,neg,low,rest:queue,until,minAfter};
+  return cache._cash={days,baseAt,freeAfter,balAt,balToday:balAt(t),funded,neg,low,rest:queue,until,minAfter};
 }
 
 /* ---------- grafico SVG ---------- */
@@ -680,7 +683,7 @@ function needSentence(cs){const n=needs(cs),b=cs.balToday;
   return`${n.nx?`Fino al prossimo accredito (${dl(n.nx.k)}) escono <b>${eur(n.n1)}</b> di spese programmate: ${b>=n.n1?`li copri, con <b class="gain">${eur(b-n.n1)}</b> di margine`:`<b class="bad">mancano ${eur(n.n1-b)}</b>`}.`:''} Da qui a fine mese le spese programmate sono <b>${eur(n.n2)}</b>.`}
 function pageCassa(){
   if(UI.wiz)return wizPage();
-  const t=today(),c=S.cash,cs=cashSim(),g=(D(t).getUTCDay()+6)%7,mon=add(t,-g);
+  const t=today(),c=S.cash,cs=cashSim(),t0=c.startDate>t?add(c.startDate,1):t,g=(D(t0).getUTCDay()+6)%7,mon=add(t0,-g);
   const monthly=sum(c.recurring.filter(r=>r.on!==false&&r.kind!=='in'),r=>r.f==='week'?num(r.a)*52/12:num(r.a));
   const nextIn=cs.days.find(d=>d.k>t&&d.ins.length);
   let h=`<h1>Conto corrente</h1>${c.configured?'':`<div class="alert">I dati del conto corrente sono ancora quelli <b>di esempio</b> presi dal tuo Excel. <a href="#" data-act="wizStart">Imposta il tuo punto zero</a></div>`}<section class="card"><p class="say">Oggi hai <b>${eur(cs.balToday)}</b>. Le spese fisse attive valgono circa <b>${eur(monthly)}</b> al mese. ${needSentence(cs)} ${nextIn?`Prossima entrata: <b class="gain">${eur(sum(nextIn.ins,'a'))}</b> ${dl(nextIn.k)}.`:''} ${cs.neg?`<b class="bad">Attenzione: ${dl(cs.neg)} il saldo va sotto zero.</b>`:cs.low?`Il punto più basso previsto è <b>${eur(cs.low.bal)}</b>, ${dl(cs.low.k)}.`:''}</p>
@@ -724,10 +727,10 @@ function pageCassa(){
      <button class="b" style="margin-top:10px" data-act="addRecIn">+ Aggiungi innesto ricorrente</button></section>`;
   }
   if(UI.cashTab==='settimane'){
-    h+=`<div class="weeks">`;
-    for(let w=0;w<10;w++){const a=add(mon,w*7),b=add(a,6),ds_=cs.days.filter(d=>d.k>=a&&d.k<=b),start=cs.balAt(add(a,-1)),end=cs.balAt(b);
+    h+=`<section class="card"><p class="say">Una settimana per riquadro, fino al <b>${dy(cs.until)}</b>${c.startDate>t?`, a partire dal tuo punto zero (${dy(c.startDate)})`:''}.</p></section><div class="weeks">`;
+    for(let w=0;w<120&&add(mon,w*7)<=cs.until;w++){const a=add(mon,w*7),b=add(a,6),ds_=cs.days.filter(d=>d.k>=a&&d.k<=b),start=cs.balAt(add(a,-1)),end=cs.balAt(b);
       const outs=ds_.flatMap(d=>d.outs.map(o=>({...o,k:d.k}))),ins=ds_.flatMap(d=>d.ins.map(o=>({...o,k:d.k})));
-      h+=`<div class="week ${w===0?'now':''}"><div class="l"><b>${dl(a,{day:'numeric',month:'short'})} – ${dl(b,{day:'numeric',month:'short'})}</b>${w===0?'<span class="tag acc">questa settimana</span>':''}</div>
+      h+=`<div class="week ${a<=t&&t<=b?'now':''}"><div class="l"><b>${dl(a,{day:'numeric',month:'short'})} – ${dl(b,{day:'numeric',month:'short'})}</b>${a<=t&&t<=b?'<span class="tag acc">questa settimana</span>':''}</div>
        <div class="l"><span>Sul conto a inizio settimana</span><span>${eur(start)}</span></div>
        ${ins.map(o=>`<div class="l"><span>${ds(o.k)} · ${esc(o.l)}</span><span class="gain">+${eur(o.a)}</span></div>`).join('')}
        ${outs.map(o=>`<div class="l"><span>${ds(o.k)} · ${esc(o.l)}</span><span class="${o.src==='proj'?'warnc':'bad'}">−${eur(o.a)}</span></div>`).join('')||'<div class="l"><span>Nessuna uscita</span><span></span></div>'}
@@ -737,7 +740,7 @@ function pageCassa(){
   if(UI.cashTab==='prev'){
     /* previsionale mese per mese */
     const cu=num(c.cushion),rows=[];let m=t.slice(0,7);
-    for(let i=0;i<18;i++){const ds_=cs.days.filter(d=>d.k.slice(0,7)===m&&d.k>t);if(!ds_.length)break;
+    for(let i=0;i<30&&m<=cs.until.slice(0,7);i++){const ds_=cs.days.filter(d=>d.k.slice(0,7)===m&&d.k>t);if(!ds_.length){const d=D(m+'-15');d.setUTCMonth(d.getUTCMonth()+1);m=K(d).slice(0,7);continue}
       const start=cs.balAt(add(ds_[0].k,-1)),ins=ds_.flatMap(d=>d.ins),outs=ds_.flatMap(d=>d.outs),endK=ds_.at(-1).k,end=ds_.at(-1).bal;
       rows.push({m,start,tr:sum(ins.filter(x=>x.src==='acc'),'a'),inn:sum(ins.filter(x=>x.src==='inn'),'a'),fx:sum(outs.filter(x=>x.src==='rec'),'a'),ex:sum(outs.filter(x=>x.src==='item'),'a'),tax:sum(outs.filter(x=>x.src==='tax'),'a'),pr:outs.filter(x=>x.src==='proj'),end,endK,quota:taxOwedAt(endK),prog:Math.max(0,cs.minAfter(endK)-cu)});
       const d=D(m+'-15');d.setUTCMonth(d.getUTCMonth()+1);m=K(d).slice(0,7);}
@@ -757,24 +760,31 @@ function pageCassa(){
      <p class="note">L'ultima colonna è il saldo previsto a fine giornata.</p></section>`;
   }
   if(UI.cashTab==='mesi'){
-    /* un riquadro per mese: entrate, spese fisse, extra, tasse, progetti e giacenza */
-    const cu=num(c.cushion);let m=t.slice(0,7),out='';
-    for(let i=0;i<12;i++){const ds_=cs.days.filter(d=>d.k.slice(0,7)===m);if(!ds_.length)break;
-      const start=cs.balAt(add(ds_[0].k,-1)),end=ds_.at(-1).bal,low=ds_.reduce((a,d)=>d.bal<a.bal?d:a,ds_[0]);
-      const L=(f,inn)=>ds_.flatMap(d=>(inn?d.ins:d.outs).filter(f).map(o=>({...o,k:d.k})));
-      const grpRec=arr=>{const M={};for(const o of arr){(M[o.l]=M[o.l]||{l:o.l,a:0,ks:[]});M[o.l].a+=o.a;M[o.l].ks.push(o.k)}return Object.values(M).map(g=>({l:g.ks.length>1?`${g.l} ×${g.ks.length}`:g.l,a:g.a,k:g.ks[0],kd:g.ks.map(k=>+k.slice(8)).join(', '),last:g.ks.at(-1)})).sort((x,y)=>x.k.localeCompare(y.k))};
-      const tr=L(o=>o.src==='acc',1),inn=L(o=>o.src==='inn',1),fx=grpRec(L(o=>o.src==='rec')),ex=L(o=>o.src==='item'),tx=L(o=>o.src==='tax'),pr=L(o=>o.src==='proj');
-      const line=(o,sg,cl)=>`<div class="l" style="${(o.last||o.k)<=t?'opacity:.55':''}"><span>${o.kd||dl(o.k,{day:'numeric'})} · ${esc(o.l.replace(' (piano)','').replace('Progetto: ',''))}</span><span class="${cl}">${sg}${eur(o.a)}</span></div>`;
-      const grp=(title,arr,sg,cl)=>arr.length?`<div class="l" style="margin-top:8px"><b style="font-size:12.5px">${title}</b><b class="${cl}" style="font-size:12.5px">${sg}${eur(sum(arr,'a'))}</b></div>${arr.map(o=>line(o,sg,cl)).join('')}`:'';
-      out+=`<div class="week ${m===t.slice(0,7)?'now':''}"><div class="l"><b style="font-size:15px">${dl(m+'-01',{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase())}</b>${m===t.slice(0,7)?'<span class="tag acc">questo mese</span>':''}</div>
-       <div class="l"><span>Sul conto a inizio mese</span><span>${eur(start)}</span></div>
-       ${grp('Prelevato dal trading',tr,'+','gain')}${grp('Innesti',inn,'+','gain')}${grp('Spese fisse',fx,'−','bad')}${grp('Spese extra',ex,'−','bad')}${grp('Tasse',tx,'−','bad')}${grp('Progetti pagati',pr,'−','warnc')}
-       <div class="l tot"><span>Giacenza a fine mese</span><span class="${end<0?'bad':''}">${eur(end)}</span></div>
-       <div class="l"><span>Variazione nel mese</span><span class="${end-start>=0?'gain':'bad'}">${eurS(end-start)}</span></div>
-       <div class="l"><span>Punto più basso (${dl(low.k,{day:'numeric',month:'short'})})</span><span class="${low.bal<cu?'warnc':''}">${eur(low.bal)}</span></div>
-       <div class="l"><span>Liberi oltre il cuscinetto</span><span class="gain">${eur(Math.max(0,end-cu))}</span></div></div>`;
-      const d=D(m+'-15');d.setUTCMonth(d.getUTCMonth()+1);m=K(d).slice(0,7);}
-    h+=`<section class="card"><p class="say">Un riquadro per ogni mese, come le settimane: quanto prelevi, quali spese fisse escono e in che giorni (le settimanali sono raggruppate: "2, 9, 16 · Spesa ×3"), e quanto resta sul conto. Le voci già passate sono più chiare.</p></section><div class="weeks" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">${out}</div>`;
+    /* riepilogo mensile: solo totali; i progetti NON sono scalati, così decidi tu quando farli */
+    const cu=num(c.cushion),t0=c.startDate>t?c.startDate:t;let m=add(t0,1).slice(0,7),out='';
+    const openP=S.projects.filter(p=>!p.done&&p.useCash).map(p=>({p,rest:projState(p).rest})).filter(x=>x.rest>0.005);
+    const line=(l,v,cl,sg)=>`<div class="l"><span>${l}</span><span class="${cl||''}">${sg||''}${eur(v)}</span></div>`;
+    for(let i=0;i<30&&m<=cs.until.slice(0,7);i++){
+      const ds_=cs.days.filter(d=>d.k.slice(0,7)===m&&d.k>c.startDate&&d.k>t);
+      if(ds_.length){
+        const start=cs.baseAt(add(ds_[0].k,-1)),endK=ds_.at(-1).k,end=cs.baseAt(endK),ins=ds_.flatMap(d=>d.ins),outs=ds_.flatMap(d=>d.outs);
+        const tr=sum(ins.filter(x=>x.src==='acc'),'a'),inn=sum(ins.filter(x=>x.src==='inn'),'a'),fx=sum(outs.filter(x=>x.src==='rec'),'a'),oth=sum(outs.filter(x=>x.src==='item'||x.src==='tax'),'a');
+        const free=Math.max(0,cs.freeAfter(endK)-cu),fit=openP.filter(x=>x.rest<=free+0.005);
+        out+=`<div class="week ${m===t.slice(0,7)?'now':''}"><div class="l"><b style="font-size:15px">${dl(m+'-01',{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase())}</b>${m===t.slice(0,7)?'<span class="tag acc">questo mese</span>':''}</div>
+         ${line('Sul conto a inizio mese',start)}
+         ${line('Prelievi dal trading',tr,'gain','+')}
+         ${inn?line('Innesti',inn,'gain','+'):''}
+         ${line('Spese fisse',fx,'bad','−')}
+         ${oth?line('Altre uscite (extra e tasse)',oth,'bad','−'):''}
+         <div class="l tot"><span>Giacenza a fine mese</span><span class="${end<0?'bad':''}">${eur(end)}</span></div>
+         <div class="l" style="margin-top:6px"><span><b>Puoi spendere per i progetti</b></span><span class="gain"><b>${eur(free)}</b></span></div>
+         <div class="note" style="margin-top:4px">${openP.length&&sum(openP,'rest')<=free+0.005?`<b class="gain">Ci stanno tutti i progetti insieme</b> (${eur(sum(openP,'rest'),0)})`:fit.length?`Ci starebbe, da solo: ${fit.map(x=>`${esc(x.p.name)} (${eur(x.rest,0)})`).join(', ')}`:openP.length?'Nessun progetto ci sta ancora per intero.':''}</div></div>`;
+      }
+      const d=D(m+'-15');d.setUTCMonth(d.getUTCMonth()+1);m=K(d).slice(0,7);
+    }
+    h+=`<section class="card"><p class="say">Un riquadro per mese${c.startDate>t?`, dal tuo punto zero (${dy(c.startDate)})`:''} fino al <b>${dy(cs.until)}</b>: prelievi, innesti, spese fisse e giacenza. <b>Qui i progetti non sono scalati</b>: la giacenza è quella che avrai davvero se non spendi per i progetti.</p>
+     <p class="say"><b>Puoi spendere per i progetti</b> è la cifra che puoi usare a fine mese senza mai scendere sotto il cuscinetto di ${eur(cu,0)} nei mesi successivi. "Ci starebbe" elenca i progetti che, da soli, rientrano in quella cifra. Attenzione: è una cifra unica, non si somma mese per mese. Se spendi 2.000 € a marzo, nei mesi dopo puoi spendere 2.000 € in meno.</p></section>
+     <div class="weeks" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${out||'<p class="note">Nessun mese da mostrare.</p>'}</div>`;
   }
   if(UI.cashTab==='movimenti'){
     const it=c.items.filter(x=>x.kind!=='in').slice().sort((a,b)=>b.date.localeCompare(a.date));
