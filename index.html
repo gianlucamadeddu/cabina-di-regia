@@ -319,17 +319,19 @@ function ptSteps(acc){const p=acc.params,L=[];if(num(p.threshold)>0)L.push({a:nu
   return L.sort((x,y)=>x.a-y.a)}
 function stepPts(acc,peak){let pts=num(acc.params.target);for(const s of ptSteps(acc))if(peak>=s.a-1e-9)pts=s.pts;return pts}
 function simulate(acc,from,eq,o={}){
-  const rows=[],W=acc.withdrawals||{},hits={};let pfrom=[],e=eq,peak=eq,sw=false,phase=false,pend=0,pdest=null,closed=null;
+  const rows=[],W=acc.withdrawals||{},hits={},IN=o.inc||{};let pin=0,pfrom=[],e=eq,peak=eq,sw=false,phase=false,pend=0,pdest=null,closed=null;
   for(const g of acc.goals||[])if(num(g.amount)>0&&eq>=num(g.amount))hits[g.id]=from;
   for(let k=from,i=0;k<=acc.end&&i<4000;k=add(k,1),i++){
     if(num(W[k])){pend+=num(W[k]);pdest=wdest(acc,k);pfrom.push({k,a:num(W[k])})}
+    if(IN[k])pin+=IN[k];
     if(!isTrading(k,acc))continue;
+    const xin=pin;e+=pin;pin=0;
     const a=active(acc,e,sw);sw=a.sw;const p=a.p;
     phase=phase||e>=p.threshold;
     peak=Math.max(peak,e);const u=units(e,p,a.ins),pts=o.pts!=null?o.pts:stepPts(acc,peak);
     const profit=u.n*a.ins.pointValue*pts,w=pend,moved=pfrom.filter(x=>x.k!==k);pend=0;pfrom=[];
     const paid=Math.min(w,Math.max(0,e+profit)),fin=e+profit-paid;
-    rows.push({key:k,e,n:u.n,bind:u.bind,inst:a.inst,pts,profit,w,paid,fin,phase,dest:w?pdest:null,moved});
+    rows.push({key:k,e,n:u.n,bind:u.bind,inst:a.inst,pts,profit,w,paid,fin,phase,dest:w?pdest:null,moved,xin});
     phase=phase||fin>=p.threshold;peak=Math.max(peak,fin+paid);e=fin;
     /* i traguardi non fermano il piano, a meno che il traguardo chieda la chiusura del conto */
     for(const g of acc.goals||[])if(!hits[g.id]&&num(g.amount)>0&&e+paid>=num(g.amount)){hits[g.id]=k;if(g.close)closed=k}
@@ -337,27 +339,44 @@ function simulate(acc,from,eq,o={}){
   }
   return{rows,hits,closed,last:e};
 }
-function journal(acc){let e=acc.initial;return Object.keys(acc.journal).filter(k=>k>=acc.start).sort().map(k=>{const j=acc.journal[k];const pnl=num(j.man)+num(j.ea);e+=pnl+num(j.dep)-num(j.wd);return{key:k,...j,dest:j.dest||acc.defaultDest||'cash',pnl,fin:e}})}
+/* a quale conto va un prelievo come giroconto: destinazione "xfer:conto" oppure un progetto marcato come giroconto */
+function xferTarget(d){d=String(d||'');if(d.startsWith('xfer:'))return d.slice(5);const p=S.projects.find(p=>p.id===d);return p&&p.xferTo||null}
+/* giroconti reali in arrivo da altri conti (registrati nel loro Diario) */
+function xferInReal(acc){const M={};for(const o of S.accounts){if(o.id===acc.id)continue;for(const k in o.journal){const j=o.journal[k];if(num(j.wd)>0&&xferTarget(j.dest||o.defaultDest)===acc.id){(M[k]=M[k]||[]).push({a:num(j.wd),from:o.name})}}}
+  for(const it of S.cash.items)if(it.projId){const p=S.projects.find(p=>p.id===it.projId);if(p&&p.xferTo===acc.id&&it.date<=today())(M[it.date]=M[it.date]||[]).push({a:num(it.amount),from:'conto corrente'})}
+  return M}
+function journal(acc){let e=acc.initial;const XI=xferInReal(acc),keys=[...new Set([...Object.keys(acc.journal),...Object.keys(XI)])].filter(k=>k>=acc.start).sort();
+  return keys.map(k=>{const own=acc.journal[k],j=own||{man:0,ea:0,wd:0,dep:0,note:''},xi=XI[k]||[],xin=sum(xi,'a');const pnl=num(j.man)+num(j.ea);e+=pnl+num(j.dep)+xin-num(j.wd);
+    return{key:k,...j,dest:j.dest||acc.defaultDest||'cash',pnl,xin,xfrom:xi.map(x=>x.from).join(', '),onlyX:!own,fin:e}})}
 function prevTrading(k,acc){for(let i=0,x=add(k,-1);i<15;i++,x=add(x,-1))if(isTrading(x,acc))return x;return null}
 
 const cache={};
+const _busy=new Set();
+function xferInPlan(acc,which){const M={};for(const o of S.accounts){if(o.id===acc.id||_busy.has(o.id))continue;const st=accState(o);for(const r of st[which].rows)if(r.paid>0&&xferTarget(r.dest)===acc.id)M[r.key]=(M[r.key]||0)+r.paid}
+  for(const p of S.projects)if(p.xferTo===acc.id&&p.useCash&&!p.done&&p.planDate){const r=projState(p).rest;if(r>0)M[p.planDate]=(M[p.planDate]||0)+r}
+  for(const it of S.cash.items)if(it.projId&&it.date>today()){const p=S.projects.find(p=>p.id===it.projId);if(p&&p.xferTo===acc.id)M[it.date]=(M[it.date]||0)+num(it.amount)}
+  return M}
 function accState(acc){
   if(cache[acc.id])return cache[acc.id];
+  const nested=_busy.size>0;_busy.add(acc.id);
   const t=today(),jr=journal(acc),last=jr.at(-1),eq=last?last.fin:acc.initial;
-  const base=simulate(acc,acc.start,acc.initial);
+  const base=simulate(acc,acc.start,acc.initial,{inc:xferInPlan(acc,'base')});
   let from=acc.start>t?acc.start:t;if(last&&add(last.key,1)>from)from=add(last.key,1);
-  const proj=simulate(acc,from,eq);
+  const incP=xferInPlan(acc,'proj');for(const k in incP)if(k<from)delete incP[k];
+  const proj=simulate(acc,from,eq,{inc:incP});
+  _busy.delete(acc.id);
   const planAt=k=>{let r=null;for(const x of base.rows){if(x.key<=k)r=x;else break}return r?r.fin:acc.initial};
   const a=active(acc,eq,false),u=units(eq,a.p,a.ins);
-  return cache[acc.id]={acc,peak:Math.max(acc.initial,...jr.map(x=>x.fin+num(x.wd))),jr,last,eq,base,proj,planAt,a,u,dev:last?eq-planAt(last.key):null,started:t>=acc.start,t,from};
+  const res={acc,peak:Math.max(acc.initial,...jr.map(x=>x.fin+num(x.wd))),jr,last,eq,base,proj,planAt,a,u,dev:last?eq-planAt(last.key):null,started:t>=acc.start,t,from};
+  if(!nested)cache[acc.id]=res;return res;
 }
 
 /* traguardi: raggiunto (reale) o data stimata (proiezione) */
 function goalInfo(st,g){const amt=num(g.amount),realHit=st.jr.find(x=>x.fin+num(x.wd)>=amt);
   return{g,amt,pct:amt?st.eq/amt:0,done:!!realHit||st.eq>=amt,doneK:realHit?realHit.key:null,eta:st.proj.hits[g.id]||null,planK:st.base.hits[g.id]||null}}
-const DEST=()=>[['cash','Conto corrente'],['out','Fuori cassa (società)'],...S.projects.filter(p=>!p.done).map(p=>[p.id,'Progetto · '+p.name])];
-const destLabel=d=>(DEST().find(x=>x[0]===d)||[0,d==='cash'?'Conto corrente':'Progetto'])[1];
-const destSel=(attrs,sel)=>`<select ${attrs}>${DEST().map(([k,l])=>`<option value="${k}" ${k===sel?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
+const DEST=(acc)=>[['cash','Conto corrente'],['out','Fuori cassa (società)'],...S.accounts.filter(a=>!acc||a.id!==acc.id).map(a=>['xfer:'+a.id,'Giroconto → '+a.name+' (senza tasse)']),...S.projects.filter(p=>!p.done).map(p=>[p.id,'Progetto · '+p.name])];
+const destLabel=d=>(DEST().find(x=>x[0]===d)||[0,d==='cash'?'Conto corrente':String(d).startsWith('xfer:')?'Giroconto':'Progetto'])[1];
+const destSel=(attrs,sel,acc)=>`<select ${attrs}>${DEST(acc).map(([k,l])=>`<option value="${k}" ${k===sel?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
 
 /* contributi diretti ai progetti: innesti e prelievi destinati, reali e previsti */
 function projContrib(pid){const t=today(),L=[];
@@ -375,8 +394,8 @@ function projState(p){const L=projContrib(p.id),real=num(p.saved)+sum(L.filter(x
    ========================================================= */
 const RATE=()=>num(S.tax.rate)/100;
 function taxWithdrawals(){const L=[];for(const acc of S.accounts.filter(a=>S.tax.accounts.includes(a.id))){const st=accState(acc);
-  for(const r of st.jr)if(num(r.wd)>0)L.push({k:r.key,a:num(r.wd),real:true,acc:acc.name,pnl:0});
-  for(const r of st.proj.rows)if(r.paid>0)L.push({k:r.key,a:r.paid,real:false,acc:acc.name});}
+  for(const r of st.jr)if(num(r.wd)>0&&!xferTarget(r.dest))L.push({k:r.key,a:num(r.wd),real:true,acc:acc.name,pnl:0});
+  for(const r of st.proj.rows)if(r.paid>0&&!xferTarget(r.dest))L.push({k:r.key,a:r.paid,real:false,acc:acc.name});}
   return L.sort((a,b)=>a.k.localeCompare(b.k))}
 function taxYears(){const L=taxWithdrawals(),Y={};
   for(const x of L){const y=x.k.slice(0,4);Y[y]=Y[y]||{y,real:0,plan:0};x.real?Y[y].real+=x.a:Y[y].plan+=x.a}
@@ -575,7 +594,7 @@ function tabPiano(acc,st,i){
   h+=`<section class="card"><h2>Progressione giornaliera</h2><p class="note">Scrivi i prelievi direttamente nella tabella e scegli dove vanno: conto corrente, fuori cassa (società) o un progetto. Se cadono in un giorno senza seduta, passano alla seduta successiva: li trovi già nella casella di quel giorno, con la scritta "spostato dal…", e li modifichi lì. I prelievi qui sono una simulazione: diventano reali solo quando li registri nel Diario. Il pallino magenta segna un traguardo.</p>
    <div class="scroll"><table><thead><tr><th>Data</th><th>Equity inizio</th><th>Lotti</th><th>Punti</th><th>Risultato</th><th>Prelievo</th><th class="l">Destinazione</th><th>Equity fine</th></tr></thead><tbody>
    ${r.map(x=>{const mon=add(x.key,-((D(x.key).getUTCDay()+6)%7));const sep=prevW&&mon!==prevW;prevW=mon;const mv=x.moved||[],wv=num(acc.withdrawals[x.key])+sum(mv,'a'),mk=mv.map(m=>m.k).join(','),hit=gl.find(g=>g.k===x.key);
-     return`<tr class="${sep?'sep':''} ${x.key<st.t?'muted':''}"><td>${ds(x.key)}${acc.switch?` <span class="tag">${x.inst}</span>`:''}${hit?` <span class="tag" style="background:var(--brand);color:#fff">● ${esc(hit.g.name)}</span>`:''}</td><td>${eur(x.e)}</td><td>${lots(x.n)}</td><td>${x.pts}</td><td class="gain">${eur(x.profit)}</td><td><input data-w="${x.key}" data-i="${i}" data-moved="${mk}" inputmode="decimal" value="${vin(wv)}">${mv.length?`<div class="note" style="margin-top:3px;white-space:normal;max-width:170px;margin-left:auto">spostato dal ${mv.map(m=>dl(m.k,{day:'numeric',month:'short'})).join(', ')} (borsa chiusa)</div>`:''}${x.w>0&&x.paid<x.w-0.005?`<div class="bad" style="font-size:11.5px;margin-top:3px;white-space:normal;max-width:170px;margin-left:auto">il conto copre solo ${eur(x.paid,0)}</div>`:''}</td><td class="l">${wv?destSel(`data-wd="${x.key}" data-i="${i}" data-moved="${mk}"`,x.dest||wdest(acc,x.key)):x.moved&&x.moved.length?`<span class="note">${esc(destLabel(x.dest))}</span>`:'<span class="note">—</span>'}</td><td>${eur(x.fin)}</td></tr>`}).join('')}
+     return`<tr class="${sep?'sep':''} ${x.key<st.t?'muted':''}"><td>${ds(x.key)}${acc.switch?` <span class="tag">${x.inst}</span>`:''}${hit?` <span class="tag" style="background:var(--brand);color:#fff">● ${esc(hit.g.name)}</span>`:''}</td><td>${eur(x.e)}</td><td>${lots(x.n)}</td><td>${x.pts}</td><td class="gain">${eur(x.profit)}</td><td><input data-w="${x.key}" data-i="${i}" data-moved="${mk}" inputmode="decimal" value="${vin(wv)}">${mv.length?`<div class="note" style="margin-top:3px;white-space:normal;max-width:170px;margin-left:auto">spostato dal ${mv.map(m=>dl(m.k,{day:'numeric',month:'short'})).join(', ')} (borsa chiusa)</div>`:''}${x.xin?`<div class="gain" style="font-size:11.5px;margin-top:3px;white-space:normal;max-width:170px;margin-left:auto">+${eur(x.xin,0)} giroconto in entrata</div>`:''}${x.w>0&&x.paid<x.w-0.005?`<div class="bad" style="font-size:11.5px;margin-top:3px;white-space:normal;max-width:170px;margin-left:auto">il conto copre solo ${eur(x.paid,0)}</div>`:''}</td><td class="l">${wv?destSel(`data-wd="${x.key}" data-i="${i}" data-moved="${mk}"`,x.dest||wdest(acc,x.key),acc):x.moved&&x.moved.length?`<span class="note">${esc(destLabel(x.dest))}</span>`:'<span class="note">—</span>'}</td><td>${eur(x.fin)}</td></tr>`}).join('')}
    </tbody></table></div>
    <div class="row" style="margin-top:10px"><button class="b sm danger" data-act="clearW" data-i="${i}">Azzera tutti i prelievi</button></div></section>`;
   return h;
@@ -589,13 +608,13 @@ function tabDiario(acc,st,i){
    <label class="f">EA netto (€)<input id="je" inputmode="decimal" value="${vin(ed?.ea??'')}" placeholder="0"></label>
    <label class="f">Prelievo (€)<input id="jw" inputmode="decimal" value="${vin(ed?.wd??'')}" placeholder="0"></label>
    <label class="f">Versamento (€)<input id="jdep" inputmode="decimal" value="${vin(ed?.dep??'')}" placeholder="0"></label>
-   <label class="f">Destinazione del prelievo${destSel('id="jdest"',ed?.dest||acc.defaultDest)}</label>
+   <label class="f">Destinazione del prelievo${destSel('id="jdest"',ed?.dest||acc.defaultDest,acc)}</label>
    <label class="f wide">Note<input id="jn" value="${esc(ed?.note??'')}"></label></div>
    <div class="row"><button class="b p" data-act="saveJ" data-i="${i}">Salva giornata</button>${ed?`<button class="b" data-act="cancelJ">Annulla</button>`:''}</div>
    <p class="note">Il risultato può essere negativo (es. −35,50). Se scegli "Conto corrente", il prelievo arriva sul conto personale dopo ${S.cash.delay} giorni.</p></section>`;
   h+=`<section class="card"><h2>Com'è andata finora</h2><p class="say">${jr.length?`Hai registrato <b>${jr.length}</b> giornate: <b class="gain">${pos} positive</b> e <b class="bad">${neg} negative</b>. Risultato netto di trading <b class="${sum(jr,'pnl')>=0?'gain':'bad'}">${eurS(sum(jr,'pnl'))}</b>, prelievi <b>${eur(sum(jr,'wd'))}</b>. Capitale attuale <b>${eur(st.eq)}</b>${st.dev!=null?`, cioè <b class="${st.dev>=0?'gain':'bad'}">${eurS(st.dev)}</b> rispetto al piano`:''}.`:'Nessuna giornata registrata. Quando inizi, registra ogni sera il risultato netto: l\'app ricalcola lotti, piano e conto corrente.'}</p>
    ${jr.length?`<div class="scroll"><table><thead><tr><th>Data</th><th>Manuale</th><th>EA</th><th>Totale</th><th>Prelievo</th><th class="l">Verso</th><th>Versamento</th><th>Equity</th><th>Piano</th><th class="l">Note</th><th></th></tr></thead><tbody>
-   ${jr.slice().reverse().map(x=>`<tr><td>${ds(x.key)}</td><td>${eur(num(x.man))}</td><td>${eur(num(x.ea))}</td><td class="${x.pnl>=0?'gain':'bad'}">${eurS(x.pnl)}</td><td>${num(x.wd)?eur(num(x.wd)):'—'}</td><td class="l note">${num(x.wd)?esc(destLabel(x.dest)):''}</td><td>${num(x.dep)?eur(num(x.dep)):'—'}</td><td>${eur(x.fin)}</td><td class="note">${eur(st.planAt(x.key))}</td><td style="text-align:left">${esc(x.note)}</td><td><button class="b sm" data-act="editJ" data-k="${x.key}">Modifica</button> <button class="b sm danger" data-act="delJ" data-k="${x.key}" data-i="${i}">Elimina</button></td></tr>`).join('')}
+   ${jr.slice().reverse().map(x=>`<tr><td>${ds(x.key)}</td><td>${eur(num(x.man))}</td><td>${eur(num(x.ea))}</td><td class="${x.pnl>=0?'gain':'bad'}">${eurS(x.pnl)}</td><td>${num(x.wd)?eur(num(x.wd)):'—'}</td><td class="l note">${num(x.wd)?esc(destLabel(x.dest)):''}</td><td>${num(x.dep)||x.xin?eur(num(x.dep)+num(x.xin)):'—'}</td><td>${eur(x.fin)}</td><td class="note">${eur(st.planAt(x.key))}</td><td style="text-align:left">${esc(x.note)}${x.xin?`${x.note?' · ':''}<span class="gain">giroconto da ${esc(x.xfrom)}</span>`:''}</td><td>${x.onlyX?'<span class="note">dal diario di '+esc(x.xfrom)+'</span>':`<button class="b sm" data-act="editJ" data-k="${x.key}">Modifica</button> <button class="b sm danger" data-act="delJ" data-k="${x.key}" data-i="${i}">Elimina</button>`}</td></tr>`).join('')}
    </tbody></table></div>`:''}</section>`;
   return h;
 }
@@ -611,7 +630,7 @@ function tabImposta(acc,st,i){
    <label class="f">Piano fino al<input type="date" data-bind="${b}.end" value="${acc.end}"></label>
    <label class="f">Strumento<input data-bind="${b}.instrument" value="${esc(acc.instrument)}"></label>
 </div>
-   <label class="f" style="max-width:360px;margin-top:4px">Dove vanno i prelievi, di solito${destSel(`data-bind="${b}.defaultDest"`,acc.defaultDest)}</label>
+   <label class="f" style="max-width:360px;margin-top:4px">Dove vanno i prelievi, di solito${destSel(`data-bind="${b}.defaultDest"`,acc.defaultDest,acc)}</label>
    <label class="f" style="margin-top:12px">Promemoria in pagina Oggi (lascia vuoto se non serve)<input data-bind="${b}.check" value="${esc(acc.check||'')}"></label></section>
    <section class="card"><h2>Pause</h2><p class="note">I periodi in cui non operi su questo conto (ferie, festività lunghe…). In questi giorni il piano non fa sedute; i prelievi che cadono in pausa passano alla prima seduta dopo.</p>
    ${(acc.pauses||[]).map((p,pi)=>`<div class="goal" style="grid-template-columns:1fr 1fr auto auto"><label class="f">Dal<input type="date" data-bind="${b}.pauses.${pi}.from" value="${p.from||''}"></label><label class="f">Al (incluso)<input type="date" data-bind="${b}.pauses.${pi}.to" value="${p.to||''}"></label><span class="note" style="padding-bottom:12px">${p.from&&p.to&&p.to>=p.from?`${dd(p.from,p.to)+1} giorni`:'—'}</span><button class="b sm danger" style="margin-bottom:8px" data-act="delPause" data-i="${i}" data-j="${pi}" aria-label="Togli pausa">✕</button></div>`).join('')||'<p class="note">Nessuna pausa.</p>'}
@@ -727,7 +746,7 @@ function pageCassa(){
      <section class="card"><h2>${ed?'Correggi innesto':'+ Nuovo innesto'}</h2>
      <div class="form"><label class="f">Data<input type="date" id="nd" value="${ed?ed.date:t}"></label><label class="f">Importo (€)<input id="na" inputmode="decimal" placeholder="1.500" value="${ed?vin(ed.amount):''}"></label>
       <label class="f">Da dove arriva<select id="nc">${CAT.map(k=>`<option ${(ed?ed.cat:'Consulenza')===k?'selected':''}>${k}</option>`).join('')}</select></label>
-      <label class="f">Destinazione${destSel('id="ndest"',ed?ed.dest:'cash').replace(/<option value="out"[^>]*>[^<]*<\/option>/,'')}</label>
+      <label class="f">Destinazione${destSel('id="ndest"',ed?ed.dest:'cash').replace(/<option value="out"[^>]*>[^<]*<\/option>/,'').replace(/<option value="xfer:[^"]*"[^>]*>[^<]*<\/option>/g,'')}</label>
       <label class="f wide">Descrizione<input id="nl" placeholder="Consulenza azienda Rossi" value="${ed?esc(ed.label):''}"></label></div>
      <div class="row"><button class="b p" data-act="saveInn">${ed?'Salva modifiche':'Aggiungi innesto'}</button>${ed?'<button class="b" data-act="cancelInn">Annulla</button>':''}</div>
      <p class="note">Puoi segnare anche un innesto futuro, per esempio una consulenza attesa a febbraio: la proiezione ne tiene conto.</p></section>
@@ -872,7 +891,7 @@ function pageProgetti(){
   if(FX.length)h+=`<section class="card"><p class="say">Hai fissato una data per <b>${FX.length}</b> ${FX.length===1?'progetto':'progetti'}, per <b>${eur(sum(FX,x=>x.f.cost))}</b>. ${bad.length?bad.map(x=>`<b class="bad">${esc(x.p.name)} il ${dl(x.p.planDate,{day:'numeric',month:'long'})} non ci sta</b>: ${x.f.beyond?'la data è oltre la previsione':`mancano ${eur(x.f.short,0)} per restare sopra il cuscinetto (il punto più basso è ${dl(x.f.lowK,{day:'numeric',month:'long'})})`}${x.f.first?`; la prima data utile è <b>${dl(x.f.first,{day:'numeric',month:'long',year:'numeric'})}</b>`:''}.`).join(' '):'<b class="gain">Alle date che hai scelto i soldi ci sono per tutti</b>.'} Gli altri progetti, senza data, li pianifica l'app in ordine, dopo i tuoi.</p></section>`;
   h+=advisorCard();
   h+=`<section class="card"><h2>I tuoi progetti</h2>${S.projects.map((p,j)=>{const ps=projState(p),w=p.done?null:when(p),pos=j+1,acc=p.acc&&S.accounts.find(a=>a.id===p.acc);
-    return`<div class="proj ${p.done?'done':''}" data-j="${j}"><div class="row" style="gap:6px;flex-wrap:nowrap"><span class="drag" data-drag="${j}" title="Tieni premuto e trascina" aria-label="Trascina"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span><input class="posin" data-pos="${j}" inputmode="numeric" value="${pos}" aria-label="Posizione"></div><div><b>${esc(p.name)}</b> · ${eur(p.cost)} ${p.useCash?'<span class="tag acc">avanzo C/C</span>':''}${p.imp&&p.imp!=='media'?` <span class="tag ${p.imp==='alta'?'warn':''}">importanza ${p.imp}</span>`:''}${p.want?` <span class="tag">entro ${dl(p.want+'-01',{month:'short',year:'numeric'})}</span>`:''}${acc?` <span class="tag">cresce con ${esc(acc.name)}</span>`:''}<br>
+    return`<div class="proj ${p.done?'done':''}" data-j="${j}"><div class="row" style="gap:6px;flex-wrap:nowrap"><span class="drag" data-drag="${j}" title="Tieni premuto e trascina" aria-label="Trascina"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span><input class="posin" data-pos="${j}" inputmode="numeric" value="${pos}" aria-label="Posizione"></div><div><b>${esc(p.name)}</b> · ${eur(p.cost)} ${p.useCash?'<span class="tag acc">avanzo C/C</span>':''}${p.imp&&p.imp!=='media'?` <span class="tag ${p.imp==='alta'?'warn':''}">importanza ${p.imp}</span>`:''}${p.want?` <span class="tag">entro ${dl(p.want+'-01',{month:'short',year:'numeric'})}</span>`:''}${acc?` <span class="tag">cresce con ${esc(acc.name)}</span>`:''}${p.xferTo?` <span class="tag gain">giroconto → ${esc((S.accounts.find(a=>a.id===p.xferTo)||{}).name||'')} · senza tasse</span>`:''}<br>
      <span class="note">${p.done?`Fatto ✓${p.doneDate?' il '+dl(p.doneDate,{day:'numeric',month:'long',year:'numeric'}):''}${p.doneAmt?' · '+eur(p.doneAmt):''}`:p.planDate&&p.useCash&&projState(p).rest>0.005?(()=>{const f=fixInfo(p);return f.first?`Data scelta da te · prima data utile secondo l'app: ${dl(f.first,{day:'numeric',month:'long',year:'numeric'})}`:'Data scelta da te'})():w.k?`Coperto ${dl(w.k,{day:'numeric',month:'long',year:'numeric'})} · ${w.how}`:'Non coperto nell\'orizzonte della proiezione'}${ps.real>0?` · già messi da parte ${eur(ps.real)}`:''}</span>
      ${!p.done&&ps.real>0?`<div class="bar g" style="max-width:360px"><i style="width:${Math.min(100,ps.real/num(p.cost)*100).toFixed(1)}%"></i></div>`:''}</div>
      <div class="row" style="justify-content:flex-end">${p.done||!p.useCash?'':`<div class="pdate"><label class="f">La faccio il<input type="date" data-pdate="${j}" value="${p.planDate||''}"></label>${(()=>{if(!p.planDate)return`<div class="pst au">${w&&w.k?`L'app: ${dl(w.k,{day:'numeric',month:'short'})}`:'Decide l\'app'}</div>`;const f=fixInfo(p);if(f.past)return`<div class="pst au">Data passata: tocca Fatto</div>`;if(f.beyond)return`<div class="pst no">Oltre la previsione</div>`;return f.ok?`<div class="pst ok">Sì: restano ${eur(f.free,0)} liberi</div>`:`<div class="pst no">No: mancano ${eur(f.short,0)}${f.first?` · ok dal ${dl(f.first,{day:'numeric',month:'short'})}`:''}</div>`})()}</div>`}<button class="b sm" data-act="pUp" data-j="${j}" aria-label="Su">↑</button><button class="b sm" data-act="pDown" data-j="${j}" aria-label="Giù">↓</button><button class="b sm" data-act="pOpen" data-j="${j}">Modifica</button><button class="b sm" data-act="pDone" data-j="${j}">${p.done?'Riapri':'Fatto'}</button></div></div>
@@ -882,6 +901,7 @@ function pageProgetti(){
      ${UI.pOpen===j?`<div class="card" style="background:var(--bg);margin:4px 0 12px"><div class="form"><label class="f">Nome<input data-bind="projects.${j}.name" value="${esc(p.name)}"></label><label class="f">Costo (€)<input data-bind="projects.${j}.cost" data-type="num" inputmode="decimal" value="${vin(p.cost)}"></label><label class="f">Già messi da parte (€)<input data-bind="projects.${j}.saved" data-type="num" inputmode="decimal" value="${vin(p.saved)}"></label>
       <label class="f">Cresce con il conto<select data-bind="projects.${j}.acc"><option value="">— nessuno —</option>${S.accounts.map(a=>`<option value="${a.id}" ${p.acc===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label></div>
       <div class="form"><label class="f">Importanza<select data-bind="projects.${j}.imp">${['alta','media','bassa'].map(x=>`<option value="${x}" ${(p.imp||'media')===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="f">Vorrei farlo entro (facoltativo)<input type="month" data-bind="projects.${j}.want" value="${p.want||''}"></label></div>
+      <div class="form"><label class="f">È un giroconto verso (niente tasse)<select data-bind="projects.${j}.xferTo"><option value="">— no, è una spesa —</option>${S.accounts.map(a=>`<option value="${a.id}" ${p.xferTo===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label></div>
       <label class="chk"><input type="checkbox" data-bind="projects.${j}.useCash" data-type="bool" ${p.useCash?'checked':''}>Riceve l'avanzo del conto corrente</label>
       ${ps.L.length?`<h3 style="margin-top:12px">Contributi diretti</h3><table>${ps.L.map(x=>`<tr class="${x.real?'':'muted'}"><td>${ds(x.k)}</td><td class="l">${esc(x.l)}</td><td class="gain">+${eur(x.a)}</td></tr>`).join('')}</table>`:''}
       <div class="row" style="margin-top:10px"><button class="b sm danger" data-act="pDel" data-j="${j}">Elimina progetto</button></div></div>`:''}`}).join('')}</section>`;
@@ -951,6 +971,25 @@ function demoJournal(acc){
 /* =========================================================
    PAGINA TASSE · 26% sui prelievi di Ava 1 e Ava 2
    ========================================================= */
+/* previsionale delle tasse: quanto pagherai per ogni anno, se il piano dei prelievi va come previsto */
+function taxForecastCard(sel,YS,saved,owed){
+  const t=today(),Y=YS.find(y=>y.y===sel),pct=fmt(num(S.tax.rate),0)+'%';
+  if(!Y||!(Y.real+Y.plan))return`<section class="card"><h2>Previsionale ${sel}</h2><p class="say">Per il ${sel} non ci sono prelievi né reali né in programma su ${S.accounts.filter(a=>S.tax.accounts.includes(a.id)).map(a=>esc(a.name)).join(' e ')}: le tasse previste sono <b>0 €</b>. Appena inserisci i prelievi nel Piano dei conti, qui compare quanto dovrai pagare.</p></section>`;
+  /* quanto mettere da parte ogni mese per arrivare pronti alla scadenza */
+  const months=Math.max(1,(+Y.payK.slice(0,4)-+t.slice(0,4))*12+(+Y.payK.slice(5,7)-+t.slice(5,7)));
+  const due=Y.paidE?0:Y.due,need=Math.max(0,due-Math.max(0,saved-Math.max(0,owed-due)));
+  /* curva cumulata dell'anno: reale e prevista */
+  const L=taxWithdrawals().filter(x=>x.k.slice(0,4)===sel);let c=0;const R=[{k:sel+'-01-01',v:0}],P=[];
+  for(const x of L){c+=x.a*RATE();(x.real?R:P).push({k:x.k,v:c})}
+  if(P.length&&R.length)P.unshift(R.at(-1));const endK=sel+'-12-31';if(P.length)P.push({k:endK,v:c});else R.push({k:endK<t?endK:t,v:c});
+  const rows=YS.map(y=>`<tr class="${y.y===sel?'':'muted'}"><td><b>${y.y}</b></td><td>${eur(y.real,0)}</td><td>${eur(y.plan,0)}</td><td><b>${eur(y.real+y.plan,0)}</b></td><td class="warnc"><b>${eur(y.due,0)}</b></td><td>${dl(y.payK,{day:'numeric',month:'short',year:'numeric'})}</td><td class="l">${y.paidE?'<span class="tag gain">pagate</span>':y.payK<t?'<span class="tag warn">da registrare</span>':'<span class="tag">da pagare</span>'}</td></tr>`).join('');
+  return`<section class="card"><div class="card-h"><h2 style="margin:0">Previsionale ${sel}</h2><span class="tag warn">${pct} sui prelievi</span></div>
+   <p class="say">${Y.paidE?`Le tasse sui prelievi del ${sel} sono <b class="gain">già pagate</b> (${eur(num(Y.paidE.amount))} il ${dy(Y.paidE.date)}).`:`Se il piano va come previsto, nel ${sel} preleverai in tutto <b>${eur(Y.real+Y.plan,0)}</b> (${eur(Y.real,0)} già fatti, ${eur(Y.plan,0)} in programma) e dovrai pagare <b class="warnc">${eur(Y.due,0)}</b> di tasse entro il <b>${dy(Y.payK)}</b>. ${need>0.5?`Per arrivarci pronto, metti da parte circa <b>${eur(need/months,0)} al mese</b> per ${months} ${months===1?'mese':'mesi'}.`:'Con quello che hai già messo da parte sei coperto.'}`}</p>
+   ${chart([{n:'Tasse maturate (reale)',c:'var(--warn)',w:3,d:R},{n:'Tasse previste (piano)',c:'var(--plan)',dash:true,d:P}],{h:200,mark:t>=sel+'-01-01'&&t<=endK?t:null})}
+   <h3 style="margin-top:14px">Anno per anno</h3>
+   <div class="scroll"><table><thead><tr><th>Anno</th><th>Prelievi reali</th><th>Prelievi previsti</th><th>Totale prelievi</th><th>Tasse previste</th><th>Entro il</th><th class="l">Stato</th></tr></thead><tbody>${rows}</tbody></table></div>
+   <p class="note">Le cifre previste seguono i prelievi che hai inserito nel Piano di ${S.accounts.filter(a=>S.tax.accounts.includes(a.id)).map(a=>esc(a.name)).join(' e ')}: se cambi il piano, il previsionale si aggiorna. Quando registri i prelievi veri nel Diario, passano da "previsti" a "reali".</p></section>`;
+}
 function pageTasse(){
   const t=today(),YS=taxYears(),yNow=t.slice(0,4),years=[...new Set([yNow,...YS.map(y=>y.y)])].sort();
   const sel=UI.tYear&&years.includes(UI.tYear)?UI.tYear:yNow,pct=fmt(num(S.tax.rate),0)+'%';
@@ -960,6 +999,7 @@ function pageTasse(){
   for(const a of accs){const st=accState(a);netR+=sum(st.jr.filter(x=>x.key.slice(0,4)===sel),'pnl');netP+=sum(st.proj.rows.filter(r=>r.key.slice(0,4)===sel),'profit')}
   let h=`<h1>Tasse</h1><p class="sub">${pct} sui prelievi di ${accs.map(a=>esc(a.name)).join(' e ')}. Ava 3 è della società ed è escluso.</p>
    <div class="chips">${years.map(y=>`<button class="chip ${y===sel?'on':''}" data-act="tYear" data-y="${y}">${y}</button>`).join('')}</div>
+   ${taxForecastCard(sel,YS,saved,owed)}
    <section class="card"><h2>Il ${sel} in parole semplici</h2>
    <p class="say">${Y.real?`Finora nel ${sel} hai prelevato <b>${eur(Y.real)}</b>: le tasse maturate sono <b class="warnc">${eur(Y.dueReal)}</b>. `:`Nel ${sel} non hai ancora prelievi registrati nel diario. `}${Y.plan?`Con i prelievi in programma fino a fine anno (<b>${eur(Y.plan)}</b>) il totale arriva a <b>${eur(Y.real+Y.plan)}</b> e le tasse a <b class="warnc">${eur(Y.due)}</b>. `:''}${Y.due>0?(Y.paidE?`<b class="gain">Pagate il ${dy(Y.paidE.date)}: ${eur(num(Y.paidE.amount))}.</b>`:`Le pagherai entro il <b>${dy(Y.payK)}</b>${S.tax.inCash?': il pagamento è già nel previsionale del conto corrente':''}.`):''}</p>
    <div class="kgrid"><div class="k"><span>Prelievi reali</span><strong>${eur(Y.real)}</strong></div><div class="k"><span>Prelievi previsti</span><strong>${eur(Y.plan)}</strong><small class="note">fino al 31 dicembre</small></div><div class="k"><span>Tasse sul reale</span><strong class="warnc">${eur(Y.dueReal)}</strong></div><div class="k"><span>Tasse a fine anno</span><strong class="warnc">${eur(Y.due)}</strong><small class="note">previsionale</small></div><div class="k"><span>Da pagare entro</span><strong>${dl(Y.payK,{day:'numeric',month:'short',year:'numeric'})}</strong></div></div></section>`;
