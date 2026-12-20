@@ -176,7 +176,7 @@ function defaults(){
   /* regole della strategia (uguali per ogni strumento) */
   const NAS={target:60,target2:20,threshold:100000,stop:40,cap:5,marginLimit:36.62,riskLimit:11.63,exposure:0.2907,minOne:false};
   return {
-    version:4, todayOverride:'', projPct:20, theme:'auto',
+    version:4, todayOverride:'', projMin:50000, theme:'auto',
     /* dati degli strumenti: valori per 0,01 lotti */
     instruments:{
       NASDAQ:{name:'NASDAQ',pointValue:0.91,marginValue:114.62,leverage:200},
@@ -262,7 +262,7 @@ function norm(x){
     for(const it of x.cash.items)if(it.kind==='in'&&it.dest&&it.dest!=='cash')it.dest='cash';
     for(const p of x.projects){p.payWith=p.acc==='ava2'?'ava2':'ava1';if(p.xferTo)p.legacyXfer=p.xferTo;delete p.xferTo;p.useCash=false}
     x.projV=5}
-  if(x.projPct==null)x.projPct=20;
+  if(x.projMin==null)x.projMin=50000;
   for(const r of x.cash.recurring)if(!r.kind)r.kind='out';
   if(!x.tax)x.tax={rate:26,accounts:['ava1','ava2'],payDay:'06-30',inCash:true,saved:[],paid:[]};
   if(!x.taxCo)x.taxCo={rate:24,accounts:(x.accounts||[]).filter(a=>!x.tax.accounts.includes(a.id)).map(a=>a.id),payDay:'06-30',saved:[],paid:[]};for(const k of['saved','paid'])if(!x.taxCo[k])x.taxCo[k]=[];
@@ -916,11 +916,11 @@ function fixInfo(p){const cs=cashSim(),cu=num(S.cash.cushion),cost=projState(p).
   let first=null;for(let i=0;i<DD.length;i++){if(DD[i].k<=t||DD[i].k<=S.cash.startDate)continue;if(suf[i]-cost>=cu-0.005){first=DD[i].k;break}}
   return{ok:m>=cu-0.005,free:m-cu,short:cu-m,lowK:mk,lowBal:m,first,cost}}
 /* ---------- progetti: si pagano con un prelievo da Ava (di base Ava 1) che arriva sul conto corrente ----------
-   possibile = il prelievo lordo (costo + tasse, arrotondato ai 100 €) è al massimo il projPct% del conto quel giorno.
+   possibile = il prelievo lordo (costo + tasse, arrotondato ai 100 €) lascia sul conto almeno projMin € quel giorno.
    L'ordine conta: i progetti prima in lista, se il loro prelievo non è ancora nel Piano, abbassano il conto per quelli dopo. */
-function projPlan(){if(cache._pp)return cache._pp;const pct=Math.max(1,num(S.projPct||20))/100,r=RATE(),t=today(),dl0=num(S.cash.delay),M={},ded={};
+function projPlan(){if(cache._pp)return cache._pp;const mn=Math.max(0,num(S.projMin)),r=RATE(),t=today(),dl0=num(S.cash.delay),M={},ded={};
   for(const p of S.projects){if(p.done)continue;const acc=S.accounts.find(a=>a.id===(p.payWith||'ava1'))||S.accounts[0];if(!acc)continue;const st=accState(acc),rows=st.proj.rows;
-    const g=Math.ceil(num(p.cost)/(1-r)/100-1e-9)*100,need=g/pct,inPlan=!!(p.wdKey&&p.wdAcc===acc.id&&num(acc.withdrawals[p.wdKey])>0);
+    const g=Math.ceil(num(p.cost)/(1-r)/100-1e-9)*100,need=g+mn,inPlan=!!(p.wdKey&&p.wdAcc===acc.id&&num(acc.withdrawals[p.wdKey])>0);
     const D=ded[acc.id]=ded[acc.id]||[],eqRaw=k=>{let v=st.eq;for(const x of rows){if(x.key>=k)break;v=x.fin}return v},
       eqAt=k=>eqRaw(k)-sum(D.filter(d=>d.k<=k),'g')+(inPlan&&k>p.wdKey?g:0);
     const start=acc.start>t?acc.start:t;let kw=null;
@@ -930,16 +930,16 @@ function projPlan(){if(cache._pp)return cache._pp;const pct=Math.max(1,num(S.pro
     const date=p.planDate||possible,wk=date?(()=>{let k=add(date,-dl0);for(let i=0;i<15&&!isTrading(k,acc);i++)k=add(k,-1);return k})():null;
     const eqD=date?eqAt(wk||date):null,ok=p.planDate?eqD>=need-0.5:null;
     if(!inPlan&&date)D.push({k:wk||date,g});
-    M[p.id]={acc,g,need,pct,tax:g*r,rest:g-num(p.cost)-g*r,inPlan,possible,date,wk,eqD,ok,share:eqD>0?g/eqD:null,eqNow:eqAt(start),moved:inPlan&&p.planDate&&wk&&p.wdKey!==wk}}
+    M[p.id]={acc,g,need,mn,tax:g*r,rest:g-num(p.cost)-g*r,inPlan,possible,date,wk,eqD,ok,left:eqD-g,eqNow:eqAt(start),moved:inPlan&&p.planDate&&wk&&p.wdKey!==wk}}
   return cache._pp=M}
 function projSay(p,x){const dd=k=>dl(k,{day:'numeric',month:'short',year:'numeric'});
-  if(p.planDate){if(x.ok)return`vorresti farlo il <b>${dd(p.planDate)}</b>: <b class="gain">sì</b>, al prelievo del ${dl(x.wk,{day:'numeric',month:'short'})} ${esc(x.acc.name)} avrà circa ${eur(x.eqD,0)} e il prelievo di ${eur(x.g,0)} è il ${fmt(x.share*100,0)}% del conto.`;
-    return`vorresti farlo il <b>${dd(p.planDate)}</b>: <b class="warnc">troppo presto</b>, al prelievo del ${dl(x.wk,{day:'numeric',month:'short'})} ${esc(x.acc.name)} avrebbe circa ${eur(x.eqD,0)} e il prelievo sarebbe il ${fmt(x.share*100,0)}% del conto (massimo ${fmt(x.pct*100,0)}%).${x.possible?` Possibile dal <b>${dd(x.possible)}</b>.`:''}`}
+  if(p.planDate){if(x.ok)return`vorresti farlo il <b>${dd(p.planDate)}</b>: <b class="gain">sì</b>, al prelievo del ${dl(x.wk,{day:'numeric',month:'short'})} ${esc(x.acc.name)} avrà circa ${eur(x.eqD,0)}: prelevi ${eur(x.g,0)} e restano <b>${eur(x.left,0)}</b> (minimo ${eur(x.mn,0)}).`;
+    return`vorresti farlo il <b>${dd(p.planDate)}</b>: <b class="warnc">troppo presto</b>, al prelievo del ${dl(x.wk,{day:'numeric',month:'short'})} ${esc(x.acc.name)} avrebbe circa ${eur(x.eqD,0)}: dopo il prelievo di ${eur(x.g,0)} resterebbero ${eur(x.left,0)}, meno del minimo di ${eur(x.mn,0)}.${x.possible?` Possibile dal <b>${dd(x.possible)}</b>.`:''}`}
   return x.possible?`con ${esc(x.acc.name)} è possibile dal <b class="acc">${dd(x.possible)}</b> (prelievo di ${eur(x.g,0)}).`:`con il piano attuale ${esc(x.acc.name)} non arriva a ${eur(x.need,0)} nella proiezione.`}
 function pageProgetti(){
-  const t=today(),PP=projPlan(),open=S.projects.filter(p=>!p.done),done=S.projects.filter(p=>p.done),dd=k=>dl(k,{day:'numeric',month:'short'}),pctS=fmt(num(S.projPct||20),0)+'%';
-  let h=`<h1>Progetti</h1><section class="card"><p class="say">I progetti si pagano con un <b>prelievo da Ava 1</b> (la Casa con Ava 2): i soldi arrivano sul conto corrente e da lì paghi. Un progetto è <b>possibile</b> quando il prelievo lordo, cioè costo più ${fmt(num(S.tax.rate),0)}% di tasse arrotondato ai 100 €, è al massimo il <b>${pctS}</b> del conto: così il conto continua a crescere. L'ordine conta: ogni progetto tiene conto dei prelievi di quelli prima. Tocca un progetto per vedere il dettaglio.</p>
-   <label class="f" style="max-width:260px">Prelievo massimo per un progetto (% del conto)<input data-bind="projPct" data-type="num" inputmode="decimal" value="${vin(num(S.projPct||20))}"></label></section>`;
+  const t=today(),PP=projPlan(),open=S.projects.filter(p=>!p.done),done=S.projects.filter(p=>p.done),dd=k=>dl(k,{day:'numeric',month:'short'});
+  let h=`<h1>Progetti</h1><section class="card"><p class="say">I progetti si pagano con un <b>prelievo da Ava 1</b> (la Casa con Ava 2): i soldi arrivano sul conto corrente e da lì paghi. Un progetto è <b>possibile</b> quando, dopo il prelievo lordo (costo più ${fmt(num(S.tax.rate),0)}% di tasse, arrotondato ai 100 €), sul conto di trading restano almeno <b>${eur(num(S.projMin),0)}</b>: così il conto continua a crescere. L'ordine conta: ogni progetto tiene conto dei prelievi di quelli prima. Tocca un progetto per vedere il dettaglio.</p>
+   <label class="f" style="max-width:300px">Minimo che deve restare sul conto di trading (€)<input data-bind="projMin" data-type="num" inputmode="decimal" value="${vin(num(S.projMin))}"></label></section>`;
   h+=`<section class="card"><h2>I tuoi progetti</h2>${open.length?'':'<p class="note">Nessun progetto aperto: aggiungine uno qui sotto.</p>'}${S.projects.map((p,j)=>{if(p.done)return'';const x=PP[p.id];if(!x)return'';const isO=UI.pOpen===j,pos=open.indexOf(p)+1;
     const pill=p.planDate?(x.ok?`<span class="pst ok">✓ ${dd(p.planDate)}</span>`:`<span class="pst no">⚠ ${dd(p.planDate)} troppo presto${x.possible?` · possibile dal ${dd(x.possible)}`:''}</span>`):x.possible?`<span class="pst au">possibile dal ${dd(x.possible)}</span>`:`<span class="pst no">non ancora possibile</span>`;
     return`<div class="proj" data-j="${j}"><div class="row" style="gap:6px;flex-wrap:nowrap"><span class="drag" data-drag="${j}" title="Tieni premuto e trascina" aria-label="Trascina"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span><input class="posin" data-pos="${j}" inputmode="numeric" value="${pos}" aria-label="Posizione"></div>
@@ -952,7 +952,7 @@ function pageProgetti(){
 function projDetail(p,j,x){const t=today(),dd=k=>dl(k,{day:'numeric',month:'short',year:'numeric'}),acc=x.acc,wa=p.wdKey?num(acc.withdrawals[p.wdKey]):0;
   return`<div class="card" style="background:var(--bg);margin:4px 0 12px">
    <div class="kgrid"><div class="k"><span>Prelievo lordo da ${esc(acc.name)}</span><strong>${eur(x.g,0)}</strong><small class="note">costo ${eur(p.cost,0)} + tasse <span class="taxc">${eur(x.tax,0)}</span>${x.rest>0.5?` · avanzano ${eur(x.rest,0)}`:''}</small></div>
-    <div class="k"><span>Serve ${esc(acc.name)} almeno</span><strong>${eur(x.need,0)}</strong><small class="note">il prelievo è al massimo il ${fmt(x.pct*100,0)}% del conto</small></div>
+    <div class="k"><span>Serve ${esc(acc.name)} almeno</span><strong>${eur(x.need,0)}</strong><small class="note">prelievo ${eur(x.g,0)} + minimo ${eur(x.mn,0)} che resta</small></div>
     <div class="k"><span>Possibile dal</span><strong class="acc">${x.possible?dd(x.possible):'—'}</strong><small class="note">oggi ${esc(acc.name)}: ${eur(x.eqNow,0)}</small></div></div>
    ${bar(Math.min(1,x.eqNow/x.need))}
    <div class="form" style="margin-top:12px"><label class="f">Vorrei farlo il<input type="date" data-pdate="${j}" value="${p.planDate||''}"></label></div>
