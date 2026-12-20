@@ -393,21 +393,21 @@ const destSel=(attrs,sel,acc)=>`<select ${attrs} title="${esc((DEST(acc).find(([
 /* contributi diretti ai progetti: innesti e prelievi destinati, reali e previsti */
 /* prelievi verso un progetto (conti personali): al progetto va al massimo quello che manca al suo costo,
    il resto del prelievo (tasse comprese) torna sul conto corrente. Le tasse si calcolano sempre sul prelievo intero. */
-function projAlloc(){if(cache._palloc)return cache._palloc;const M={},t=today();
+function projAlloc(){if(cache._palloc)return cache._palloc;const M={},t=today(),busy=_busy.size>0;
   for(const p of S.projects){if(p.xferTo)continue;const E=[];
     for(const it of S.cash.items)if(it.kind==='in'&&it.dest===p.id)E.push({k:it.date,g:num(it.amount),inn:true});
-    for(const acc of S.accounts){const st=accState(acc),pers=S.tax.accounts.includes(acc.id);
+    for(const acc of S.accounts){if(_busy.has(acc.id))continue;const st=accState(acc),pers=S.tax.accounts.includes(acc.id);
       for(const r of st.jr)if(num(r.wd)>0&&r.dest===p.id)E.push({k:r.key,g:num(r.wd),acc:acc.id,pers});
       for(const r of st.proj.rows)if(r.paid>0&&r.dest===p.id)E.push({k:r.key,g:r.paid,acc:acc.id,pers});}
     E.sort((a,b)=>a.k.localeCompare(b.k));let run=num(p.saved);
     for(const e of E){const to=e.inn||!e.pers?e.g:Math.min(e.g,Math.max(0,num(p.cost)-run));run+=to;if(!e.inn)M[e.acc+'|'+e.k+'|'+p.id]={to,g:e.g,rest:e.g-to}}}
-  return cache._palloc=M}
+  if(busy)return M;return cache._palloc=M}
 const pjWarn=(acc,k,d,g)=>{const p=S.projects.find(p=>p.id===d);if(!p||p.xferTo||!(g>0)||!S.tax.accounts.includes(acc.id))return'';const x=pAlloc(acc.id,k,d,g);
   return x.to<0.005?`<div style="font-size:12px;margin-top:3px;white-space:normal;color:var(--warn)">⚠ ${esc(p.name)} è già coperto: tutto il prelievo torna sul conto corrente</div>`:x.to<x.g*(1-RATE())-0.5?'':''};
 const pAlloc=(accId,k,pid,g)=>projAlloc()[accId+'|'+k+'|'+pid]||{to:g,g,rest:0};
 function projContrib(pid){const t=today(),L=[];
   for(const it of S.cash.items)if(it.kind==='in'&&it.dest===pid)L.push({k:it.date,a:num(it.amount),l:it.cat+(it.label?' · '+it.label:''),real:it.date<=t});
-  for(const acc of S.accounts){const st=accState(acc),nl=x=>x.rest>0.005?` · prelievo ${eur(x.g)}, ${eur(x.rest)} tornano sul conto`:'',pers=S.tax.accounts.includes(acc.id);
+  for(const acc of S.accounts){if(_busy.has(acc.id))continue;/* conto in calcolo: evita il giro infinito */const st=accState(acc),nl=x=>x.rest>0.005?` · prelievo ${eur(x.g)}, ${eur(x.rest)} tornano sul conto`:'',pers=S.tax.accounts.includes(acc.id);
     for(const r of st.jr)if(num(r.wd)>0&&r.dest===pid){const x=pAlloc(acc.id,r.key,pid,num(r.wd));L.push({k:r.key,a:x.to,g:x.g,rest:x.rest,pers,l:'Prelievo '+acc.name+nl(x),real:true})}
     for(const r of st.proj.rows)if(r.paid>0&&r.dest===pid){const x=pAlloc(acc.id,r.key,pid,r.paid);L.push({k:r.key,a:x.to,g:x.g,rest:x.rest,pers,l:'Prelievo '+acc.name+' (piano)'+nl(x),real:false})}}
   return L.sort((a,b)=>a.k.localeCompare(b.k))}
