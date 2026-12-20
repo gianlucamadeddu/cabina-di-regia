@@ -176,7 +176,7 @@ function defaults(){
   /* regole della strategia (uguali per ogni strumento) */
   const NAS={target:60,target2:20,threshold:100000,stop:40,cap:5,marginLimit:36.62,riskLimit:11.63,exposure:0.2907,minOne:false};
   return {
-    version:3, todayOverride:'', theme:'auto',
+    version:4, todayOverride:'', projPct:20, theme:'auto',
     /* dati degli strumenti: valori per 0,01 lotti */
     instruments:{
       NASDAQ:{name:'NASDAQ',pointValue:0.91,marginValue:114.62,leverage:200},
@@ -249,13 +249,20 @@ function migrate(o){const d=defaults(),keep=['name','role','initial','start','en
   if(o.cash)d.cash=o.cash;if(o.projects)d.projects=o.projects;if(o.holidays)d.holidays=o.holidays;return d}
 /* completa i dati salvati con le novità della v4 (traguardi, destinazioni, innesti) */
 function norm(x){
-  x.version=3;if(!x.theme)x.theme='auto';
+  x.version=4;if(!x.theme)x.theme='auto';
   for(const a of x.accounts){
     if(!a.goals){a.goals=num(a.goal)>0?[{id:'g1',name:a.id==='ava2'?'Casa nuova':'Traguardo',amount:num(a.goal),close:false}]:[]}
     if(!a.defaultDest)a.defaultDest=a.feedsCash?'cash':(a.id==='ava2'?'casa':'out');
     if(!a.wDest)a.wDest={};delete a.goal;delete a.feedsCash;}
   for(const p of x.projects){if(!p.imp)p.imp='media';if(p.useCash===undefined){p.useCash=p.src==='cash'||!p.src;if(p.src&&p.src!=='cash')p.acc=p.src}delete p.src;if(p.saved===undefined)p.saved=0}
   for(const it of x.cash.items){if(it.kind==='in'){if(!it.cat)it.cat='Altro';if(!it.dest)it.dest='cash'}}
+  /* v5 dei progetti: tutti i prelievi di Ava 1 e Ava 2 vanno sul conto corrente (o in giroconto); i progetti sono spese con una data */
+  if(!x.projV){const P=id=>x.projects.find(p=>p.id===id),fix=(d,acc)=>{const p=P(d);if(!p)return d;return p.xferTo&&p.xferTo!==acc.id?'xfer:'+p.xferTo:(acc.defaultDest==='out'&&!['ava1','ava2'].includes(acc.id)?'out':'cash')};
+    for(const a of x.accounts){for(const k in a.wDest){const pp=P(a.wDest[k]);if(pp&&!pp.xferTo&&num(a.withdrawals&&a.withdrawals[k])>0&&!(pp.wdKey&&num(pp.wdAmt)>=num(a.withdrawals[k]))){pp.wdAcc=a.id;pp.wdKey=k;pp.wdAmt=num(a.withdrawals[k])}a.wDest[k]=fix(a.wDest[k],a)}for(const k in a.journal){const j=a.journal[k];if(j.dest)j.dest=fix(j.dest,a)}if(P(a.defaultDest))a.defaultDest=fix(a.defaultDest,a)}
+    for(const it of x.cash.items)if(it.kind==='in'&&it.dest&&it.dest!=='cash')it.dest='cash';
+    for(const p of x.projects){p.payWith=p.acc==='ava2'?'ava2':'ava1';if(p.xferTo)p.legacyXfer=p.xferTo;delete p.xferTo;p.useCash=false}
+    x.projV=5}
+  if(x.projPct==null)x.projPct=20;
   for(const r of x.cash.recurring)if(!r.kind)r.kind='out';
   if(!x.tax)x.tax={rate:26,accounts:['ava1','ava2'],payDay:'06-30',inCash:true,saved:[],paid:[]};
   if(!x.taxCo)x.taxCo={rate:24,accounts:(x.accounts||[]).filter(a=>!x.tax.accounts.includes(a.id)).map(a=>a.id),payDay:'06-30',saved:[],paid:[]};for(const k of['saved','paid'])if(!x.taxCo[k])x.taxCo[k]=[];
@@ -351,10 +358,9 @@ function simulate(acc,from,eq,o={}){
   return{rows,hits,closed,last:e};
 }
 /* a quale conto va un prelievo come giroconto: destinazione "xfer:conto" oppure un progetto marcato come giroconto */
-function xferTarget(d){d=String(d||'');if(d.startsWith('xfer:'))return d.slice(5);const p=S.projects.find(p=>p.id===d);return p&&p.xferTo||null}
+function xferTarget(d){d=String(d||'');return d.startsWith('xfer:')?d.slice(5):null}
 /* giroconti reali in arrivo da altri conti (registrati nel loro Diario) */
 function xferInReal(acc){const M={};for(const o of S.accounts){if(o.id===acc.id)continue;for(const k in o.journal){const j=o.journal[k];if(num(j.wd)>0&&xferTarget(j.dest||o.defaultDest)===acc.id){(M[k]=M[k]||[]).push({a:num(j.wd),from:o.name})}}}
-  for(const it of S.cash.items)if(it.projId){const p=S.projects.find(p=>p.id===it.projId);if(p&&p.xferTo===acc.id&&it.date<=today())(M[it.date]=M[it.date]||[]).push({a:num(it.amount),from:'conto corrente'})}
   return M}
 function journal(acc){let e=acc.initial;const XI=xferInReal(acc),keys=[...new Set([...Object.keys(acc.journal),...Object.keys(XI)])].filter(k=>k>=acc.start).sort();
   return keys.map(k=>{const own=acc.journal[k],j=own||{man:0,ea:0,wd:0,dep:0,note:''},xi=XI[k]||[],xin=sum(xi,'a');const pnl=num(j.man)+num(j.ea);e+=pnl+num(j.dep)+xin-num(j.wd);
@@ -364,8 +370,6 @@ function prevTrading(k,acc){for(let i=0,x=add(k,-1);i<15;i++,x=add(x,-1))if(isTr
 const cache={};
 const _busy=new Set();
 function xferInPlan(acc,which){const M={};for(const o of S.accounts){if(o.id===acc.id||_busy.has(o.id))continue;const st=accState(o);for(const r of st[which].rows)if(r.paid>0&&xferTarget(r.dest)===acc.id)M[r.key]=(M[r.key]||0)+r.paid}
-  for(const p of S.projects)if(p.xferTo===acc.id&&p.useCash&&!p.done&&p.planDate){const r=projState(p).rest;if(r>0)M[p.planDate]=(M[p.planDate]||0)+r}
-  for(const it of S.cash.items)if(it.projId&&it.date>today()){const p=S.projects.find(p=>p.id===it.projId);if(p&&p.xferTo===acc.id)M[it.date]=(M[it.date]||0)+num(it.amount)}
   return M}
 function accState(acc){
   if(cache[acc.id])return cache[acc.id];
@@ -386,34 +390,15 @@ function accState(acc){
 /* traguardi: raggiunto (reale) o data stimata (proiezione) */
 function goalInfo(st,g){if(gDate(g)){const t=today();return{g,amt:0,pct:0,date:true,done:!!g.date&&t>=g.date,doneK:g.date&&t>=g.date?g.date:null,eta:g.date||null,planK:g.date||null}}const amt=num(g.amount),realHit=st.jr.find(x=>x.fin+num(x.wd)>=amt);
   return{g,amt,pct:amt?st.eq/amt:0,done:!!realHit||st.eq>=amt,doneK:realHit?realHit.key:null,eta:st.proj.hits[g.id]||null,planK:st.base.hits[g.id]||null}}
-const DEST=(acc)=>[['cash','Conto corrente'],['out','Fuori cassa (società)'],...S.accounts.filter(a=>!acc||a.id!==acc.id).map(a=>['xfer:'+a.id,'Giroconto → '+a.name+' (senza tasse)']),...S.projects.filter(p=>!p.done).map(p=>[p.id,'Progetto · '+p.name])];
+const DEST=(acc)=>[['cash','Conto corrente'],['out','Fuori cassa (società)'],...S.accounts.filter(a=>!acc||a.id!==acc.id).map(a=>['xfer:'+a.id,'Giroconto → '+a.name+' (senza tasse)'])];
 const destLabel=d=>(DEST().find(x=>x[0]===d)||[0,d==='cash'?'Conto corrente':String(d).startsWith('xfer:')?'Giroconto':'Progetto'])[1];
 const destSel=(attrs,sel,acc)=>`<select ${attrs} title="${esc((DEST(acc).find(([k])=>k===sel)||['',''])[1])}">${DEST(acc).map(([k,l])=>`<option value="${k}" ${k===sel?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
 
-/* contributi diretti ai progetti: innesti e prelievi destinati, reali e previsti */
-/* prelievi verso un progetto (conti personali): al progetto va al massimo quello che manca al suo costo,
-   il resto del prelievo (tasse comprese) torna sul conto corrente. Le tasse si calcolano sempre sul prelievo intero. */
-function projAlloc(){if(cache._palloc)return cache._palloc;const M={},t=today(),busy=_busy.size>0;
-  for(const p of S.projects){if(p.xferTo)continue;const E=[];
-    for(const it of S.cash.items)if(it.kind==='in'&&it.dest===p.id)E.push({k:it.date,g:num(it.amount),inn:true});
-    for(const acc of S.accounts){if(_busy.has(acc.id))continue;const st=accState(acc),pers=S.tax.accounts.includes(acc.id);
-      for(const r of st.jr)if(num(r.wd)>0&&r.dest===p.id)E.push({k:r.key,g:num(r.wd),acc:acc.id,pers});
-      for(const r of st.proj.rows)if(r.paid>0&&r.dest===p.id)E.push({k:r.key,g:r.paid,acc:acc.id,pers});}
-    E.sort((a,b)=>a.k.localeCompare(b.k));let run=num(p.saved);
-    for(const e of E){const to=e.inn||!e.pers?e.g:Math.min(e.g,Math.max(0,num(p.cost)-run));run+=to;if(!e.inn)M[e.acc+'|'+e.k+'|'+p.id]={to,g:e.g,rest:e.g-to}}}
-  if(busy)return M;return cache._palloc=M}
-const pjWarn=(acc,k,d,g)=>{const p=S.projects.find(p=>p.id===d);if(!p||p.xferTo||!(g>0)||!S.tax.accounts.includes(acc.id))return'';const x=pAlloc(acc.id,k,d,g);
-  return x.to<0.005?`<div style="font-size:12px;margin-top:3px;white-space:normal;color:var(--warn)">⚠ ${esc(p.name)} è già coperto: tutto il prelievo torna sul conto corrente</div>`:x.to<x.g*(1-RATE())-0.5?'':''};
-const pAlloc=(accId,k,pid,g)=>projAlloc()[accId+'|'+k+'|'+pid]||{to:g,g,rest:0};
-function projContrib(pid){const t=today(),L=[];
-  for(const it of S.cash.items)if(it.kind==='in'&&it.dest===pid)L.push({k:it.date,a:num(it.amount),l:it.cat+(it.label?' · '+it.label:''),real:it.date<=t});
-  for(const acc of S.accounts){if(_busy.has(acc.id))continue;/* conto in calcolo: evita il giro infinito */const st=accState(acc),nl=x=>x.rest>0.005?` · prelievo ${eur(x.g)}, ${eur(x.rest)} tornano sul conto`:'',pers=S.tax.accounts.includes(acc.id);
-    for(const r of st.jr)if(num(r.wd)>0&&r.dest===pid){const x=pAlloc(acc.id,r.key,pid,num(r.wd));L.push({k:r.key,a:x.to,g:x.g,rest:x.rest,pers,l:'Prelievo '+acc.name+nl(x),real:true})}
-    for(const r of st.proj.rows)if(r.paid>0&&r.dest===pid){const x=pAlloc(acc.id,r.key,pid,r.paid);L.push({k:r.key,a:x.to,g:x.g,rest:x.rest,pers,l:'Prelievo '+acc.name+' (piano)'+nl(x),real:false})}}
-  return L.sort((a,b)=>a.k.localeCompare(b.k))}
-function projState(p){const L=projContrib(p.id),real=num(p.saved)+sum(L.filter(x=>x.real),'a'),all=num(p.saved)+sum(L,'a');let run=num(p.saved),fullK=null;
-  for(const x of L){run+=x.a;if(!fullK&&run>=num(p.cost))fullK=x.k}if(num(p.saved)>=num(p.cost))fullK=today();
-  return{L,real,all,rest:Math.max(0,num(p.cost)-all),fullK}}
+/* i progetti non ricevono più prelievi diretti: restano solo queste funzioni di comodo */
+const pjWarn=()=>'',pAlloc=(accId,k,pid,g)=>({to:g,g,rest:0});
+function projWdDel(p){const acc=S.accounts.find(a=>a.id===p.wdAcc);if(acc&&p.wdKey){const v=num(acc.withdrawals[p.wdKey])-num(p.wdAmt);if(v>0.005)acc.withdrawals[p.wdKey]=v;else{delete acc.withdrawals[p.wdKey];delete acc.wDest[p.wdKey]}}delete p.wdAcc;delete p.wdKey;delete p.wdAmt}
+function projState(p){return{L:[],real:0,all:0,rest:num(p.cost),fullK:null}}
+
 
 /* =========================================================
    TASSE: 26% sui prelievi dei conti personali (Ava 1 e Ava 2)
@@ -450,28 +435,19 @@ function cashSim(){
   if(cache._cash)return cache._cash;
   const t=today(),c=S.cash,ev={},addEv=(k,o)=>(ev[k]=ev[k]||[]).push(o);
   let until=add(t,200);const yEnd=(+t.slice(0,4)+1)+'-12-31';if(yEnd>until)until=yEnd;
-  const HOLD=[],HOLDP={};
   for(const acc of S.accounts){
     const st=accState(acc);
     if(acc.defaultDest==='cash'&&acc.end>until)until=acc.end;
     for(const r of st.jr)if(num(r.wd)>0&&r.dest==='cash')addEv(add(r.key,c.delay),{a:num(r.wd),l:'Prelievo '+acc.name,t:'in',src:'acc'});
     for(const r of st.proj.rows)if(r.paid>0&&r.dest==='cash')addEv(add(r.key,c.delay),{a:r.paid,l:'Prelievo '+acc.name+' (piano)',t:'in',src:'acc',plan:true});
-    /* prelievi verso un progetto: quello che avanza dopo aver dato al progetto il suo costo torna sul conto corrente */
-    const pn=d=>(S.projects.find(p=>p.id===d)||{}).name||'progetto',isP=d=>S.projects.some(p=>p.id===d&&!p.xferTo);
-    /* se il progetto ha una data "La faccio il" successiva all'arrivo, anche la parte del progetto arriva sul conto e ci resta fino a quella data */
-    const holdIt=(r,g,pl)=>{const x=pAlloc(acc.id,r.key,r.dest,g),arr=add(r.key,c.delay),P=S.projects.find(p=>p.id===r.dest);
-      if(x.rest>0.005)addEv(arr,{a:x.rest,l:'Resto prelievo · '+acc.name+' → '+pn(r.dest)+(pl?' (piano)':''),t:'in',src:'taxq',plan:pl});
-      if(x.to>0.005&&P&&!P.done&&P.planDate&&P.planDate>arr&&P.planDate>c.startDate){addEv(arr,{a:x.to,l:'Per '+P.name+' (da spendere il '+dl(P.planDate,{day:'numeric',month:'short'})+')',t:'in',src:'pjhold',plan:pl,pid:P.id});HOLD.push({in:arr,out:P.planDate,a:x.to});HOLDP[P.id]=(HOLDP[P.id]||0)+x.to}};
-    for(const r of st.jr)if(num(r.wd)>0&&isP(r.dest))holdIt(r,num(r.wd),false);
-    for(const r of st.proj.rows)if(r.paid>0&&isP(r.dest))holdIt(r,r.paid,true);
   }
   if(until>add(t,730))until=add(t,730);
   for(const it of c.items){if(it.kind==='in'&&it.dest&&it.dest!=='cash')continue;addEv(it.date,{a:num(it.amount),l:it.kind==='in'?(it.cat||'Innesto')+(it.label?' · '+it.label:''):it.label,t:it.kind,src:it.kind==='in'?'inn':'item'})}
-  for(const p of S.projects)if(HOLDP[p.id])addEv(p.planDate,{a:HOLDP[p.id],l:'Progetto: '+p.name+' (soldi messi da parte dal prelievo)',t:'out',src:'proj',fixed:true,pid:p.id});
-  for(const p of S.projects)if(p.useCash&&!p.done&&p.planDate&&p.planDate>c.startDate){const r=projState(p).rest;if(r>0.005)addEv(p.planDate,{a:r,l:'Progetto: '+p.name,t:'out',src:'proj',fixed:true,pid:p.id})}
+  /* un progetto con la data "Vorrei farlo il" è una spesa del conto corrente in quel giorno */
+  for(const p of S.projects)if(!p.done&&p.planDate&&p.planDate>c.startDate&&num(p.cost)>0)addEv(p.planDate,{a:num(p.cost),l:'Progetto: '+p.name,t:'out',src:'proj',fixed:true,pid:p.id});
   if(S.tax.inCash)for(const y of taxYears())if(y.payA>0.005)addEv(y.payK,{a:y.payA,l:'Tasse prelievi '+y.y,t:'out',src:'tax',plan:!y.paidE});
   /* i progetti in coda ricevono l'avanzo solo per la parte non già coperta da innesti o prelievi destinati */
-  const queue=S.projects.filter(p=>p.useCash&&!p.done&&!p.planDate).map(p=>{const ps=projState(p);return{...p,cost:ps.rest}}).filter(p=>p.cost>0.005);
+  const queue=[];
   /* 1° passaggio: saldo senza progetti */
   const funded={},days=[];let bal=num(c.startBalance),neg=null,low=null;
   for(let k=add(c.startDate,1);k<=until;k=add(k,1)){
@@ -496,7 +472,7 @@ function cashSim(){
   const baseAt=k=>{let b=num(c.startBalance);for(const d of days){if(d.k<=k)b=d.base;else break}return b};
   const freeAfter=k=>{const i=days.findIndex(d=>d.k>k);return i<0?baseAt(k):Math.min(baseAt(k),minBase[i])};
   const minAfter=k=>{const i=days.findIndex(d=>d.k>=k);return i<0?balAt(k):minFrom[i]};
-  const heldAt=k=>sum(HOLD.filter(h=>h.in<=k&&h.out>k),'a');
+  const heldAt=()=>0;
   return cache._cash={heldAt,days,baseAt,freeAfter,balAt,balToday:balAt(t),funded,neg,low,rest:queue,until,minAfter};
 }
 
@@ -552,7 +528,7 @@ function pageOggi(){
   if(cs.neg)al.push(['bad',`<b>Conto corrente</b>: secondo la proiezione ${dl(cs.neg)} il saldo va sotto zero. Anticipa un prelievo o sposta una spesa.`]);
   const g=(D(t).getUTCDay()+6)%7,sun=add(t,6-g),wk=cs.days.filter(d=>d.k>t&&d.k<=sun),wOut=wk.flatMap(d=>d.outs.filter(o=>o.src!=='proj')),wIn=wk.flatMap(d=>d.ins);
   const nextIn=cs.days.find(d=>d.k>t&&d.ins.some(i=>i.src==='acc'));
-  const nextProj=S.projects.filter(p=>p.useCash&&!p.done&&!p.planDate&&projState(p).rest>0)[0];
+  const nextProj=S.projects.filter(p=>!p.done)[0],PPo=nextProj?projPlan()[nextProj.id]:null;
   let h=`<h1>${dl(t).replace(/^./,c=>c.toUpperCase())}</h1><p class="sub">Ecco come stanno le cose oggi.</p>`;
   h+=al.map(([c,x])=>`<div class="alert ${c}">${x}</div>`).join('');
   for(const st of sts){const{acc}=st;
@@ -562,7 +538,7 @@ function pageOggi(){
   h+=`<section class="card"><div class="card-h"><h2 style="margin:0">Conto corrente</h2><span class="tag">cuscinetto ${eur(S.cash.cushion,0)}</span></div>
    <p class="say">Sul conto corrente hai <b>${eur(cs.balToday)}</b>${(()=>{const o=taxOwedAt(t),n=cs.balToday-o;return o>0.005?`: tolte le tasse maturate e non ancora pagate (<b class="taxc">${eur(o)}</b>) la disponibilità netta è <b class="${n<0?'warnc':'gain'}">${eur(n)}</b>`:''})()}. ${wOut.length?`Da qui a domenica escono <b class="bad">${eur(sum(wOut,'a'))}</b> (${wOut.map(o=>esc(o.l)).join(', ')})`:'Da qui a domenica non ci sono uscite previste'}${wIn.length?` ed entrano <b class="gain">${eur(sum(wIn,'a'))}</b>`:''}: domenica avrai <b>${eur(cs.balAt(sun))}</b>. ${nextIn?`Il prossimo accredito da trading è <b>${eur(sum(nextIn.ins.filter(i=>i.src==='acc'),'a'))}</b> ${dl(nextIn.k)}.`:'Non ci sono accrediti da trading in programma.'} ${needSentence(cs)} ${taxOwedAt(t)>0.5?`Quota tasse maturata: <b class="warnc">${eur(taxOwedAt(t))}</b>, messe da parte ${eur(taxSaved())}.`:''}</p>
    <div class="row"><button class="b sm" data-act="nav" data-page="cassa">Apri conto corrente</button><button class="b sm p" data-act="goInn">+ Innesto</button></div></section>`;
-  if(nextProj){const fd=cs.funded[nextProj.id];h+=`<section class="card"><h2>Prossimo progetto</h2><p class="say"><b>${esc(nextProj.name)}</b> (${eur(nextProj.cost)}): ${fd?`l'app ti suggerisce di farlo da <b class="gain">${dl(fd)}</b>, lasciando intatto il cuscinetto. Quando decidi, dagli una data nella pagina Progetti.`:'con il piano attuale <b class="bad">non si riesce a finanziare</b> entro l\'orizzonte della proiezione.'}</p>${bar(Math.max(0,cs.balToday-S.cash.cushion)/nextProj.cost)}<span class="note">Avanzo oltre il cuscinetto oggi: ${eur(Math.max(0,cs.balToday-S.cash.cushion))}</span><div class="row" style="margin-top:10px"><button class="b sm" data-act="nav" data-page="progetti">Tutti i progetti</button></div></section>`;}
+  if(nextProj&&PPo){const x=PPo;h+=`<section class="card"><h2>Prossimo progetto</h2><p class="say"><b>${esc(nextProj.name)}</b> (${eur(nextProj.cost)}): ${projSay(nextProj,x)}</p>${bar(Math.min(1,x.eqNow/x.need))}<span class="note">${esc(x.acc.name)} oggi: ${eur(x.eqNow,0)} · serve almeno ${eur(x.need,0)}</span><div class="row" style="margin-top:10px"><button class="b sm" data-act="nav" data-page="progetti">Tutti i progetti</button></div></section>`;}
   return h;
 }
 
@@ -813,7 +789,7 @@ function pageCassa(){
        ${ins.map(o=>`<div class="l"><span>${ds(o.k)} · ${esc(o.l)}</span><span class="gain">+${eur(o.a)}</span></div>`).join('')}
        ${outs.map(o=>`<div class="l"><span>${ds(o.k)} · ${esc(o.l)}</span><span class="${o.src==='proj'?'warnc':'bad'}">−${eur(o.a)}</span></div>`).join('')||'<div class="l"><span>Nessuna uscita</span><span></span></div>'}
        ${dispBox(end,owedW(b),'',cs.heldAt(b))}
-       ${(()=>{const P=TWw.filter(x=>x.k>=a&&x.k<=b&&x.to!=='cash').map(x=>({...x,...pAlloc(x.accId,x.k,x.to,x.a),dst:x.to}));return P.length?`<div class="pjbox"><div class="l h"><span>Ai progetti questa settimana</span><span></span></div>${P.map(x=>`<div class="l sub"><span>${ds(x.k)} · ${esc(x.acc)} → ${esc(destLabel(x.dst).replace('Progetto · ',''))}</span><span>${eur(x.to)}</span></div><div class="l sub mini"><span>prelievo ${eur(x.g)} · al conto ${eur(x.rest)} · tasse ${eur(x.g*rW)}</span><span></span></div>${x.to<0.005?`<div class="l sub mini warnc"><span>⚠ progetto già coperto: controlla la destinazione nel Piano</span><span></span></div>`:''}`).join('')}<small>Al progetto va il suo costo; il resto (${eur(sum(P,'rest'))}) torna sul conto corrente.</small></div>`:''})()}</div>`;}
+       ${(()=>{const P=TWw.filter(x=>x.k>=a&&x.k<=b&&S.projects.some(p=>p.id===x.to)).map(x=>({...x,...pAlloc(x.accId,x.k,x.to,x.a),dst:x.to}));return P.length?`<div class="pjbox"><div class="l h"><span>Ai progetti questa settimana</span><span></span></div>${P.map(x=>`<div class="l sub"><span>${ds(x.k)} · ${esc(x.acc)} → ${esc(destLabel(x.dst).replace('Progetto · ',''))}</span><span>${eur(x.to)}</span></div><div class="l sub mini"><span>prelievo ${eur(x.g)} · al conto ${eur(x.rest)} · tasse ${eur(x.g*rW)}</span><span></span></div>${x.to<0.005?`<div class="l sub mini warnc"><span>⚠ progetto già coperto: controlla la destinazione nel Piano</span><span></span></div>`:''}`).join('')}<small>Al progetto va il suo costo; il resto (${eur(sum(P,'rest'))}) torna sul conto corrente.</small></div>`:''})()}</div>`;}
     h+=`</div><p class="note">In arancione i progetti a cui hai dato una data (pagina Progetti, campo "La faccio il") o che hai segnato come fatti. <b>Disponibilità netta</b> = quello che hai sul conto meno le tasse personali maturate e non ancora pagate. In azzurro i prelievi che vanno ai progetti: al progetto va il suo costo, il resto del prelievo torna sul conto corrente (riga "Resto prelievo").</p>`;
   }
   if(UI.cashTab==='prev'){
@@ -842,14 +818,14 @@ function pageCassa(){
     /* riepilogo mensile: solo totali; i progetti NON sono scalati, così decidi tu quando farli */
     const cu=num(c.cushion),t0=c.startDate>t?c.startDate:t;let m=add(t0,1).slice(0,7),out='';
     const owedM=taxOwedFn(S.tax,num(S.cash.delay)),TW=taxWithdrawals(),rate=num(S.tax.rate)/100,TAXACC=S.accounts.filter(a=>S.tax.accounts.includes(a.id));
-    const openP=S.projects.filter(p=>!p.done&&p.useCash&&!p.planDate).map(p=>({p,rest:projState(p).rest})).filter(x=>x.rest>0.005);
+    const openP=S.projects.filter(p=>!p.done&&!p.planDate).map(p=>({p,rest:num(p.cost)})).filter(x=>x.rest>0.005);
     const line=(l,v,cl,sg)=>`<div class="l"><span>${l}</span><span class="${cl||''}">${sg||''}${eur(v)}</span></div>`;
     for(let i=0;i<30&&m<=cs.until.slice(0,7);i++){
       const ds_=cs.days.filter(d=>d.k.slice(0,7)===m&&d.k>c.startDate&&d.k>t);
       if(ds_.length){
         const start=cs.baseAt(add(ds_[0].k,-1)),endK=ds_.at(-1).k,end=cs.baseAt(endK),ins=ds_.flatMap(d=>d.ins),outs=ds_.flatMap(d=>d.outs);
         const ph=ins.filter(x=>x.src==='pjhold'),tq=sum(ins.filter(x=>x.src==='taxq'),'a'),tr=sum(ins.filter(x=>x.src==='acc'),'a'),inn=sum(ins.filter(x=>x.src==='inn'),'a'),fx=sum(outs.filter(x=>x.src==='rec'),'a'),oth=sum(outs.filter(x=>(x.src==='item'&&!x.projId)||x.src==='tax'),'a'),pf=outs.filter(x=>(x.src==='proj'&&x.fixed)||(x.src==='item'&&x.projId));
-        const PJ=TW.filter(x=>x.k.slice(0,7)===m&&x.to!=='cash'),txA=TAXACC.map(ac=>({n:ac.name,v:sum(TW.filter(x=>x.k.slice(0,7)===m&&x.acc===ac.name),'a')*rate})),txM=sum(TW.filter(x=>x.k.slice(0,7)===m),'a')*rate,txY=sum(TW.filter(x=>x.k.slice(0,4)===m.slice(0,4)&&x.k.slice(0,7)<=m),'a')*rate;
+        const PJ=TW.filter(x=>x.k.slice(0,7)===m&&S.projects.some(p=>p.id===x.to)),txA=TAXACC.map(ac=>({n:ac.name,v:sum(TW.filter(x=>x.k.slice(0,7)===m&&x.acc===ac.name),'a')*rate})),txM=sum(TW.filter(x=>x.k.slice(0,7)===m),'a')*rate,txY=sum(TW.filter(x=>x.k.slice(0,4)===m.slice(0,4)&&x.k.slice(0,7)<=m),'a')*rate;
         const free=Math.max(0,cs.freeAfter(endK)-cu),fit=openP.filter(x=>x.rest<=free+0.005);
         out+=`<div class="week ${m===t.slice(0,7)?'now':''}"><div class="l"><b style="font-size:15px">${dl(m+'-01',{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase())}</b>${m===t.slice(0,7)?'<span class="tag acc">questo mese</span>':''}</div>
          ${line('Sul conto a inizio mese',start)}
@@ -939,35 +915,57 @@ function fixInfo(p){const cs=cashSim(),cu=num(S.cash.cushion),cost=projState(p).
   const wo=DD.map(d=>d.base+(d.k>=k0?cost:0)),suf=new Array(wo.length);for(let i=wo.length-1,mm=Infinity;i>=0;i--){mm=Math.min(mm,wo[i]);suf[i]=mm}
   let first=null;for(let i=0;i<DD.length;i++){if(DD[i].k<=t||DD[i].k<=S.cash.startDate)continue;if(suf[i]-cost>=cu-0.005){first=DD[i].k;break}}
   return{ok:m>=cu-0.005,free:m-cu,short:cu-m,lowK:mk,lowBal:m,first,cost}}
+/* ---------- progetti: si pagano con un prelievo da Ava (di base Ava 1) che arriva sul conto corrente ----------
+   possibile = il prelievo lordo (costo + tasse, arrotondato ai 100 €) è al massimo il projPct% del conto quel giorno.
+   L'ordine conta: i progetti prima in lista, se il loro prelievo non è ancora nel Piano, abbassano il conto per quelli dopo. */
+function projPlan(){if(cache._pp)return cache._pp;const pct=Math.max(1,num(S.projPct||20))/100,r=RATE(),t=today(),dl0=num(S.cash.delay),M={},ded={};
+  for(const p of S.projects){if(p.done)continue;const acc=S.accounts.find(a=>a.id===(p.payWith||'ava1'))||S.accounts[0];if(!acc)continue;const st=accState(acc),rows=st.proj.rows;
+    const g=Math.ceil(num(p.cost)/(1-r)/100-1e-9)*100,need=g/pct,inPlan=!!(p.wdKey&&p.wdAcc===acc.id&&num(acc.withdrawals[p.wdKey])>0);
+    const D=ded[acc.id]=ded[acc.id]||[],eqRaw=k=>{let v=st.eq;for(const x of rows){if(x.key>=k)break;v=x.fin}return v},
+      eqAt=k=>eqRaw(k)-sum(D.filter(d=>d.k<=k),'g')+(inPlan&&k>p.wdKey?g:0);
+    const start=acc.start>t?acc.start:t;let kw=null;
+    /* primo giorno di seduta in cui il prelievo sta nel limite; il progetto si fa quando i soldi arrivano sul conto */
+    for(const x of [{key:start},...rows]){if(x.key<start||!isTrading(x.key,acc))continue;if(eqAt(x.key)>=need){kw=x.key;break}}
+    const possible=kw?add(kw,dl0):null;
+    const date=p.planDate||possible,wk=date?(()=>{let k=add(date,-dl0);for(let i=0;i<15&&!isTrading(k,acc);i++)k=add(k,-1);return k})():null;
+    const eqD=date?eqAt(wk||date):null,ok=p.planDate?eqD>=need-0.5:null;
+    if(!inPlan&&date)D.push({k:wk||date,g});
+    M[p.id]={acc,g,need,pct,tax:g*r,rest:g-num(p.cost)-g*r,inPlan,possible,date,wk,eqD,ok,share:eqD>0?g/eqD:null,eqNow:eqAt(start),moved:inPlan&&p.planDate&&wk&&p.wdKey!==wk}}
+  return cache._pp=M}
+function projSay(p,x){const dd=k=>dl(k,{day:'numeric',month:'short',year:'numeric'});
+  if(p.planDate){if(x.ok)return`vorresti farlo il <b>${dd(p.planDate)}</b>: <b class="gain">sì</b>, al prelievo del ${dl(x.wk,{day:'numeric',month:'short'})} ${esc(x.acc.name)} avrà circa ${eur(x.eqD,0)} e il prelievo di ${eur(x.g,0)} è il ${fmt(x.share*100,0)}% del conto.`;
+    return`vorresti farlo il <b>${dd(p.planDate)}</b>: <b class="warnc">troppo presto</b>, al prelievo del ${dl(x.wk,{day:'numeric',month:'short'})} ${esc(x.acc.name)} avrebbe circa ${eur(x.eqD,0)} e il prelievo sarebbe il ${fmt(x.share*100,0)}% del conto (massimo ${fmt(x.pct*100,0)}%).${x.possible?` Possibile dal <b>${dd(x.possible)}</b>.`:''}`}
+  return x.possible?`con ${esc(x.acc.name)} è possibile dal <b class="acc">${dd(x.possible)}</b> (prelievo di ${eur(x.g,0)}).`:`con il piano attuale ${esc(x.acc.name)} non arriva a ${eur(x.need,0)} nella proiezione.`}
 function pageProgetti(){
-  const cs=cashSim(),c=S.cash,t=today(),open=S.projects.filter(p=>!p.done);
-  const when=p=>{const ps=projState(p);if(p.planDate&&p.useCash&&ps.rest>0.005)return{k:p.planDate,how:'data scelta da te'};if(ps.rest<=0.005)return{k:ps.fullK,how:'coperto da innesti e prelievi destinati'};if(p.useCash&&cs.funded[p.id])return{k:cs.funded[p.id],how:'con l\'avanzo del conto corrente'};
-    if(p.acc){const acc=S.accounts.find(a=>a.id===p.acc);if(acc){const st=accState(acc),need=ps.rest,hit0=st.eq>=need?t:(st.proj.rows.find(r=>r.fin>=need)||{}).key,lastC=ps.L.map(x=>x.k).sort().at(-1)||'',hit=hit0&&(lastC>hit0?lastC:hit0);if(hit)return{k:hit,how:`quando ${esc(acc.name)} arriva a ${eur(need,0)} e fai il prelievo`}}}return{k:null}};
-  const cashP=open.filter(p=>p.useCash),tot=sum(cashP,p=>projState(p).rest),W=cashP.map(p=>({p,w:when(p)})),miss=W.filter(x=>!x.w.k),lastK=W.map(x=>x.w.k).filter(Boolean).sort().at(-1);
-  let h=`<h1>Progetti</h1><section class="card"><p class="say">Hai <b>${open.length}</b> progetti aperti. Quelli finanziati dal conto corrente valgono ancora <b>${eur(tot)}</b>. ${cashP.length?(miss.length?`Con il piano attuale restano scoperti <b class="bad">${miss.map(x=>esc(x.p.name)).join(', ')}</b> entro ${dy(cs.until)}.`:`Con il piano attuale li copri tutti entro <b class="gain">${dy(lastK)}</b>, senza scendere sotto il cuscinetto di ${eur(c.cushion,0)}.`):''} Puoi scegliere tu la data di un progetto nel campo <b>La faccio il</b>: l'app ti dice se a quella data i soldi ci sono. I progetti senza data li pianifica l'app: l'avanzo va al primo della lista, poi al secondo e così via. Per cambiare l'ordine <b>trascina</b> un progetto tenendo premuto ⋮⋮, oppure scrivi la <b>posizione</b> nel numero a sinistra. Un progetto può ricevere anche innesti o prelievi destinati direttamente a lui.</p></section>`;
-  const FX=open.filter(p=>p.useCash&&p.planDate&&projState(p).rest>0.005).map(p=>({p,f:fixInfo(p)})),bad=FX.filter(x=>!x.f.ok&&!x.f.past);
-  if(FX.length)h+=`<section class="card"><p class="say">Hai fissato una data per <b>${FX.length}</b> ${FX.length===1?'progetto':'progetti'}, per <b>${eur(sum(FX,x=>x.f.cost))}</b>. ${bad.length?bad.map(x=>`<b class="bad">${esc(x.p.name)} il ${dl(x.p.planDate,{day:'numeric',month:'long'})} non ci sta</b>: ${x.f.beyond?'la data è oltre la previsione':`mancano ${eur(x.f.short,0)} per restare sopra il cuscinetto (il punto più basso è ${dl(x.f.lowK,{day:'numeric',month:'long'})})`}${x.f.first?`; la prima data utile è <b>${dl(x.f.first,{day:'numeric',month:'long',year:'numeric'})}</b>`:''}.`).join(' '):'<b class="gain">Alle date che hai scelto i soldi ci sono per tutti</b>.'} Gli altri progetti, senza data, li pianifica l'app in ordine, dopo i tuoi.</p></section>`;
-  h+=advisorCard();
-  h+=`<section class="card"><h2>I tuoi progetti</h2>${S.projects.map((p,j)=>{const ps=projState(p),w=p.done?null:when(p),pos=j+1,acc=p.acc&&S.accounts.find(a=>a.id===p.acc);
-    return`<div class="proj ${p.done?'done':''}" data-j="${j}"><div class="row" style="gap:6px;flex-wrap:nowrap"><span class="drag" data-drag="${j}" title="Tieni premuto e trascina" aria-label="Trascina"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span><input class="posin" data-pos="${j}" inputmode="numeric" value="${pos}" aria-label="Posizione"></div><div><b>${esc(p.name)}</b> · ${eur(p.cost)} ${p.useCash?'<span class="tag acc">avanzo C/C</span>':''}${p.imp&&p.imp!=='media'?` <span class="tag ${p.imp==='alta'?'warn':''}">importanza ${p.imp}</span>`:''}${p.want?` <span class="tag">entro ${dl(p.want+'-01',{month:'short',year:'numeric'})}</span>`:''}${acc?` <span class="tag">cresce con ${esc(acc.name)}</span>`:''}${p.xferTo?` <span class="tag gain">giroconto → ${esc((S.accounts.find(a=>a.id===p.xferTo)||{}).name||'')} · senza tasse</span>`:''}<br>
-     <span class="note">${p.done?`Fatto ✓${p.doneDate?' il '+dl(p.doneDate,{day:'numeric',month:'long',year:'numeric'}):''}${p.doneAmt?' · '+eur(p.doneAmt):''}`:p.planDate&&p.useCash&&projState(p).rest>0.005?(()=>{const f=fixInfo(p);return f.first?`Data scelta da te · prima data utile secondo l'app: ${dl(f.first,{day:'numeric',month:'long',year:'numeric'})}`:'Data scelta da te'})():w.k?`Coperto ${dl(w.k,{day:'numeric',month:'long',year:'numeric'})} · ${w.how}`:'Non coperto nell\'orizzonte della proiezione'}${ps.real>0?` · già messi da parte ${eur(ps.real)}`:''}</span>
-     ${!p.done&&ps.real>0?`<div class="bar g" style="max-width:360px"><i style="width:${Math.min(100,ps.real/num(p.cost)*100).toFixed(1)}%"></i></div>`:''}</div>
-     <div class="row" style="justify-content:flex-end">${p.done?'':!p.useCash?(()=>{const ps=projState(p),cost=num(p.cost),k=p.planDate,by=k?num(p.saved)+sum(ps.L.filter(x=>x.k<=k),'a'):0,dd=x=>dl(x,{day:'numeric',month:'short'});
-      return`<div class="pdate"><label class="f">La faccio il<input type="date" data-pdate="${j}" value="${k||''}"></label>${!k?`<div class="pst au">${ps.fullK?`Coperto dai prelievi il ${dd(ps.fullK)}`:'Non ancora coperto dai prelievi'}</div>`:by>=cost-0.005?`<div class="pst ok">Sì: coperto dai prelievi${ps.fullK?` dal ${dd(ps.fullK)}`:''}</div>`:`<div class="pst no">Il ${dd(k)} mancano ${eur(cost-by,0)}${ps.fullK?` · coperto dal ${dd(ps.fullK)}`:' · aggiungi un prelievo nel Piano'}</div>`}</div>`})():`<div class="pdate"><label class="f">La faccio il<input type="date" data-pdate="${j}" value="${p.planDate||''}"></label>${(()=>{if(!p.planDate)return`<div class="pst au">${w&&w.k?`L'app: ${dl(w.k,{day:'numeric',month:'short'})}`:'Decide l\'app'}</div>`;const f=fixInfo(p);if(f.past)return`<div class="pst au">Data passata: tocca Fatto</div>`;if(f.beyond)return`<div class="pst no">Oltre la previsione</div>`;return f.ok?`<div class="pst ok">Sì: restano ${eur(f.free,0)} liberi</div>`:`${f.lowBal<-0.005?`<div class="pst no">No: il ${dl(f.lowK,{day:'numeric',month:'short'})} il conto andrebbe in rosso (${eur(f.lowBal,0)})${f.first?` · ok dal ${dl(f.first,{day:'numeric',month:'short'})}`:''}</div>`:`<div class="pst cu">Il ${dl(f.lowK,{day:'numeric',month:'short'})} il conto scende a ${eur(f.lowBal,0)}: ${eur(f.short,0)} sotto il cuscinetto (${eur(num(S.cash.cushion),0)}), mai in rosso${f.first?` · sopra il cuscinetto dal ${dl(f.first,{day:'numeric',month:'short'})}`:''}</div>`}`})()}</div>`}<button class="b sm" data-act="pUp" data-j="${j}" aria-label="Su">↑</button><button class="b sm" data-act="pDown" data-j="${j}" aria-label="Giù">↓</button><button class="b sm" data-act="pOpen" data-j="${j}">${UI.pOpen===j?'Chiudi':'Modifica'}</button><button class="b sm" data-act="pDone" data-j="${j}">${p.done?'Riapri':'Fatto'}</button></div></div>
-     ${UI.pDoneJ===j&&!p.done?`<div class="card" style="background:var(--bg);margin:4px 0 12px"><h3 style="margin-top:0">${esc(p.name)}: segna come fatto</h3><p class="note">L'app registra la spesa nel conto corrente (Spese extra) e toglie il progetto dalla pianificazione. Se poi lo riapri, la spesa viene tolta.</p>
-      <div class="form"><label class="f">Quando l'hai pagato (o lo pagherai)<input type="date" id="pdd" value="${p.planDate||t}"></label><label class="f">Quanto hai speso (€)<input id="pda" inputmode="decimal" value="${vin(Math.round(projState(p).rest*100)/100)}"></label></div>
-      <div class="row"><button class="b p" data-act="pDoneOk" data-j="${j}">Conferma</button><button class="b" data-act="pDoneNo">Annulla</button></div></div>`:''}
-     ${UI.pOpen===j?`<div class="card" style="background:var(--bg);margin:4px 0 12px"><div class="form"><label class="f">Nome<input data-bind="projects.${j}.name" value="${esc(p.name)}"></label><label class="f">Costo (€)<input data-bind="projects.${j}.cost" data-type="num" inputmode="decimal" value="${vin(p.cost)}"></label><label class="f">Già messi da parte (€)<input data-bind="projects.${j}.saved" data-type="num" inputmode="decimal" value="${vin(p.saved)}"></label>
-      <label class="f">Cresce con il conto<select data-bind="projects.${j}.acc"><option value="">— nessuno —</option>${S.accounts.map(a=>`<option value="${a.id}" ${p.acc===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label></div>
-      <div class="form"><label class="f">Importanza<select data-bind="projects.${j}.imp">${['alta','media','bassa'].map(x=>`<option value="${x}" ${(p.imp||'media')===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="f">Vorrei farlo entro (facoltativo)<input type="month" data-bind="projects.${j}.want" value="${p.want||''}"></label></div>
-      <div class="form"><label class="f">È un giroconto verso (niente tasse)<select data-bind="projects.${j}.xferTo"><option value="">— no, è una spesa —</option>${S.accounts.map(a=>`<option value="${a.id}" ${p.xferTo===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label></div>
-      <label class="chk"><input type="checkbox" data-bind="projects.${j}.useCash" data-type="bool" ${p.useCash?'checked':''}>Riceve l'avanzo del conto corrente</label>
-      ${ps.L.length?`<h3 style="margin-top:12px">Contributi diretti</h3><table>${ps.L.map(x=>`<tr class="${x.real?'':'muted'}"><td>${ds(x.k)}</td><td class="l">${esc(x.l)}</td><td class="gain">+${eur(x.a)}</td></tr>`).join('')}</table>${(()=>{const W=ps.L.filter(x=>x.pers&&x.g);if(!W.length||p.xferTo)return'';const to=sum(W,'a'),rest=sum(W,'rest'),g=sum(W,'g'),tx=g*RATE(),need=Math.ceil(to/(1-RATE())/100-1e-9)*100;
-       return rest>=tx-0.005?`<p class="say" style="margin-top:8px"><b class="gain">✓ Il resto dei prelievi (${eur(rest)}) copre le tasse (${eur(tx)})</b>${rest-tx>0.5?`: ti avanzano ${eur(rest-tx)} sul conto.`:'.'}</p>`:`<p class="say" style="margin-top:8px"><b class="warnc">Il resto dei prelievi (${eur(rest)}) non copre le tasse (${eur(tx)})</b>: mancano <b>${eur(tx-rest)}</b>, che a giugno paghi con i soldi del conto corrente. Per coprirle, i prelievi per questo progetto dovrebbero arrivare a <b>${eur(need,0)}</b> (ora ${eur(g,0)}).</p>`})()}`:''}
-      <div class="row" style="margin-top:10px;justify-content:space-between"><button class="b sm danger" data-act="pDel" data-j="${j}">Elimina progetto</button><button class="b p" data-act="pOpen" data-j="${j}">Chiudi</button></div></div>`:''}`}).join('')}</section>`;
-  h+=`<section class="card"><h2>Nuovo progetto</h2><div class="form"><label class="f">Nome<input id="pn" placeholder="Moto"></label><label class="f">Costo (€)<input id="pc" inputmode="decimal"></label><label class="f">Come si finanzia<select id="ps"><option value="cash">Avanzo del conto corrente</option>${S.accounts.map(a=>`<option value="${a.id}">Crescita di ${esc(a.name)} (con prelievo)</option>`).join('')}</select></label></div><button class="b p" data-act="addProj">Aggiungi progetto</button></section>`;
-  return h;
-}
+  const t=today(),PP=projPlan(),open=S.projects.filter(p=>!p.done),done=S.projects.filter(p=>p.done),dd=k=>dl(k,{day:'numeric',month:'short'}),pctS=fmt(num(S.projPct||20),0)+'%';
+  let h=`<h1>Progetti</h1><section class="card"><p class="say">I progetti si pagano con un <b>prelievo da Ava 1</b> (la Casa con Ava 2): i soldi arrivano sul conto corrente e da lì paghi. Un progetto è <b>possibile</b> quando il prelievo lordo, cioè costo più ${fmt(num(S.tax.rate),0)}% di tasse arrotondato ai 100 €, è al massimo il <b>${pctS}</b> del conto: così il conto continua a crescere. L'ordine conta: ogni progetto tiene conto dei prelievi di quelli prima. Tocca un progetto per vedere il dettaglio.</p>
+   <label class="f" style="max-width:260px">Prelievo massimo per un progetto (% del conto)<input data-bind="projPct" data-type="num" inputmode="decimal" value="${vin(num(S.projPct||20))}"></label></section>`;
+  h+=`<section class="card"><h2>I tuoi progetti</h2>${open.length?'':'<p class="note">Nessun progetto aperto: aggiungine uno qui sotto.</p>'}${S.projects.map((p,j)=>{if(p.done)return'';const x=PP[p.id];if(!x)return'';const isO=UI.pOpen===j,pos=open.indexOf(p)+1;
+    const pill=p.planDate?(x.ok?`<span class="pst ok">✓ ${dd(p.planDate)}</span>`:`<span class="pst no">⚠ ${dd(p.planDate)} troppo presto${x.possible?` · possibile dal ${dd(x.possible)}`:''}</span>`):x.possible?`<span class="pst au">possibile dal ${dd(x.possible)}</span>`:`<span class="pst no">non ancora possibile</span>`;
+    return`<div class="proj" data-j="${j}"><div class="row" style="gap:6px;flex-wrap:nowrap"><span class="drag" data-drag="${j}" title="Tieni premuto e trascina" aria-label="Trascina"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span><input class="posin" data-pos="${j}" inputmode="numeric" value="${pos}" aria-label="Posizione"></div>
+     <div class="pjhead" data-act="pOpen" data-j="${j}" style="cursor:pointer"><b>${esc(p.name)}</b> · ${eur(p.cost)}${p.payWith==='ava2'?' <span class="tag">Ava 2</span>':''}${x.inPlan?' <span class="tag gain">prelievo nel Piano</span>':''}<br>${pill}</div>
+     <div class="row" style="justify-content:flex-end"><button class="b sm" data-act="pUp" data-j="${j}" aria-label="Su">↑</button><button class="b sm" data-act="pDown" data-j="${j}" aria-label="Giù">↓</button><button class="b sm" data-act="pOpen" data-j="${j}">${isO?'Chiudi':'Dettagli'}</button></div></div>
+     ${isO?projDetail(p,j,x):''}`}).join('')}</section>`;
+  if(done.length)h+=`<section class="card"><h2>Fatti</h2>${S.projects.map((p,j)=>p.done?`<div class="l" style="padding:6px 0;border-top:1px solid var(--line)"><span><b>${esc(p.name)}</b> · Fatto ✓${p.doneDate?' il '+dl(p.doneDate,{day:'numeric',month:'long',year:'numeric'}):''}${p.doneAmt?' · '+eur(p.doneAmt):''}</span><button class="b sm" data-act="pDone" data-j="${j}">Riapri</button></div>`:'').join('')}</section>`;
+  h+=`<section class="card"><h2>Nuovo progetto</h2><div class="form"><label class="f">Nome<input id="pn" placeholder="Moto"></label><label class="f">Costo (€)<input id="pc" inputmode="decimal"></label><label class="f">Vorrei farlo il (facoltativo)<input type="date" id="pdt"></label></div><button class="b p" data-act="addProj">Aggiungi progetto</button></section>`;
+  return h}
+function projDetail(p,j,x){const t=today(),dd=k=>dl(k,{day:'numeric',month:'short',year:'numeric'}),acc=x.acc,wa=p.wdKey?num(acc.withdrawals[p.wdKey]):0;
+  return`<div class="card" style="background:var(--bg);margin:4px 0 12px">
+   <div class="kgrid"><div class="k"><span>Prelievo lordo da ${esc(acc.name)}</span><strong>${eur(x.g,0)}</strong><small class="note">costo ${eur(p.cost,0)} + tasse <span class="taxc">${eur(x.tax,0)}</span>${x.rest>0.5?` · avanzano ${eur(x.rest,0)}`:''}</small></div>
+    <div class="k"><span>Serve ${esc(acc.name)} almeno</span><strong>${eur(x.need,0)}</strong><small class="note">il prelievo è al massimo il ${fmt(x.pct*100,0)}% del conto</small></div>
+    <div class="k"><span>Possibile dal</span><strong class="acc">${x.possible?dd(x.possible):'—'}</strong><small class="note">oggi ${esc(acc.name)}: ${eur(x.eqNow,0)}</small></div></div>
+   ${bar(Math.min(1,x.eqNow/x.need))}
+   <div class="form" style="margin-top:12px"><label class="f">Vorrei farlo il<input type="date" data-pdate="${j}" value="${p.planDate||''}"></label></div>
+   <p class="say">${esc(p.name)}: ${projSay(p,x)}</p>
+   <div class="row" style="margin-top:6px">${!p.planDate&&x.possible?`<button class="b" data-act="pUse" data-j="${j}">Usa il ${dd(x.possible)}</button>`:''}${p.planDate&&!x.ok&&x.possible?`<button class="b" data-act="pUse" data-j="${j}">Sposta al ${dd(x.possible)}</button>`:''}
+    ${x.inPlan?`<span class="note gain">✓ Prelievo di ${eur(num(p.wdAmt),0)} nel Piano di ${esc(acc.name)} il ${dd(p.wdKey)}${num(p.wdAmt)<x.g-0.5?` <span class="warnc">(ora ne servono ${eur(x.g,0)})</span>`:''}.</span>${x.moved?`<button class="b" data-act="pPlanMove" data-j="${j}">Sposta il prelievo al ${dd(x.wk)}</button>`:''}<button class="b sm danger" data-act="pPlanDel" data-j="${j}">Togli dal Piano</button>`:x.date&&x.wk?`<button class="b p" data-act="pPlanAdd" data-j="${j}">Metti il prelievo nel Piano (${eur(x.g,0)} il ${dd(x.wk)})</button>`:''}</div>
+   ${x.date&&!x.inPlan?`<p class="note" style="margin-top:6px">Il prelievo va nel Piano di ${esc(acc.name)} ${num(S.cash.delay)?`${num(S.cash.delay)} giorni prima`:'il giorno stesso'}, così i soldi arrivano sul conto in tempo. Se quel giorno c'è già un prelievo, lo somma.</p>`:''}
+   ${p.legacyXfer?`<div class="alert" style="margin-top:10px">Prima questo progetto era segnato come <b>giroconto</b> verso ${esc((S.accounts.find(a=>a.id===p.legacyXfer)||{}).name||'un conto')}. Ora è una <b>spesa normale</b>. Se invece serviva davvero a spostare soldi tra due conti di trading, eliminalo e fai il giroconto nel Piano (destinazione "Giroconto").<div class="row" style="margin-top:8px"><button class="b sm" data-act="pLegacyOk" data-j="${j}">Ok, è una spesa</button></div></div>`:''}
+   ${UI.pDoneJ===j?`<div class="card" style="margin:10px 0"><h3 style="margin-top:0">${esc(p.name)}: segna come fatto</h3><p class="note">L'app registra la spesa nel conto corrente e toglie il progetto dalla lista. Se poi lo riapri, la spesa viene tolta.</p>
+     <div class="form"><label class="f">Quando l'hai pagato<input type="date" id="pdd" value="${p.planDate||t}"></label><label class="f">Quanto hai speso (€)<input id="pda" inputmode="decimal" value="${vin(num(p.cost))}"></label></div>
+     <div class="row"><button class="b p" data-act="pDoneOk" data-j="${j}">Conferma</button><button class="b" data-act="pDoneNo">Annulla</button></div></div>`:''}
+   ${UI.pEdit===j?`<div class="form" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><label class="f">Nome<input data-bind="projects.${j}.name" value="${esc(p.name)}"></label><label class="f">Costo (€)<input data-bind="projects.${j}.cost" data-type="num" inputmode="decimal" value="${vin(p.cost)}"></label><label class="f">Paga con<select data-bind="projects.${j}.payWith">${S.accounts.filter(a=>S.tax.accounts.includes(a.id)).map(a=>`<option value="${a.id}" ${(p.payWith||'ava1')===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label></div>`:''}
+   <div class="row" style="margin-top:12px;justify-content:space-between"><div class="row">${UI.pEdit===j?`<button class="b sm danger" data-act="pDel" data-j="${j}">Elimina progetto</button>`:''}</div><div class="row"><button class="b sm" data-act="pEdit" data-j="${j}">${UI.pEdit===j?'Fine modifica':'Modifica'}</button><button class="b sm" data-act="pDone" data-j="${j}">Fatto</button><button class="b p sm" data-act="pOpen" data-j="${j}">Chiudi</button></div></div></div>`}
 
 /* =========================================================
    DASHBOARD · PIANO CONTRO REALE
@@ -1183,7 +1181,7 @@ document.addEventListener('change',e=>{const el=e.target;
   if(el.dataset.wd){const acc=S.accounts[+el.dataset.i];acc.wDest[el.dataset.wd]=el.value;for(const m of (el.dataset.moved||'').split(',').filter(Boolean))acc.wDest[m]=el.value;save();render();return}
   if(el.dataset.w){const acc=S.accounts[+el.dataset.i],v=Math.max(0,num(el.value)),k=el.dataset.w,mv=(el.dataset.moved||'').split(',').filter(Boolean);let d=acc.wDest[k];for(const m of mv){if(!d&&acc.wDest[m])d=acc.wDest[m];delete acc.withdrawals[m];delete acc.wDest[m]}if(v){acc.withdrawals[k]=v;if(d)acc.wDest[k]=d}else{delete acc.withdrawals[k];delete acc.wDest[k]}save();render();return}
   if(el.dataset.ui){UI[el.dataset.ui]=el.value.trim()===''?null:el.dataset.str?el.value:num(el.value);render();return}
-  if(el.id==='file'&&el.files[0]){el.files[0].text().then(txt=>{try{const x=JSON.parse(txt);if(![1,2,3].includes(x.version)||!x.accounts)throw 0;if(confirm('Sostituire tutti i dati con il backup?')){S=norm(x.version===1?migrate(x):x);save();render()}}catch(_){alert('Backup non valido.')}})}
+  if(el.id==='file'&&el.files[0]){el.files[0].text().then(txt=>{try{const x=JSON.parse(txt);if(![1,2,3,4].includes(x.version)||!x.accounts)throw 0;if(confirm('Sostituire tutti i dati con il backup?')){S=norm(x.version===1?migrate(x):x);save();render()}}catch(_){alert('Backup non valido.')}})}
 });
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const A=b.dataset.act,j=+b.dataset.j;if(b.tagName==='A')e.preventDefault();
   const go=()=>{save();render()};
@@ -1231,12 +1229,17 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
   case'setTheme':S.theme=b.dataset.t;applyTheme();go();return;
   case'delRec':if(confirm('Eliminare questa spesa fissa?')){S.cash.recurring.splice(j,1);go()}return;
   case'pUp':case'pDown':{const P=S.projects,x=j+(A==='pUp'?-1:1);if(x>=0&&x<P.length){[P[j],P[x]]=[P[x],P[j]];UI.pOpen=null;go()}return}
-  case'pOpen':UI.pOpen=UI.pOpen===j?null:j;break;
-  case'pDone':{const p=S.projects[j];if(p.done){S.cash.items=S.cash.items.filter(x=>x.id!==p.doneItem);p.done=false;delete p.doneItem;delete p.doneDate;delete p.doneAmt;go()}else{UI.pDoneJ=j;render()}return}
+  case'pOpen':UI.pOpen=UI.pOpen===j?null:j;UI.pEdit=null;UI.pDoneJ=null;break;
+  case'pEdit':UI.pEdit=UI.pEdit===j?null:j;break;
+  case'pUse':{const p=S.projects[j],x=projPlan()[p.id];if(x&&x.possible){p.planDate=x.possible;go()}return}
+  case'pPlanAdd':case'pPlanMove':{const p=S.projects[j];if(A==='pPlanMove')projWdDel(p);for(const k in cache)delete cache[k];const x=projPlan()[p.id];if(!x||!x.wk)return;const acc=x.acc;acc.withdrawals[x.wk]=num(acc.withdrawals[x.wk])+x.g;acc.wDest[x.wk]='cash';p.wdAcc=acc.id;p.wdKey=x.wk;p.wdAmt=x.g;go();return}
+  case'pPlanDel':projWdDel(S.projects[j]);go();return;
+  case'pLegacyOk':delete S.projects[j].legacyXfer;go();return;
+  case'pDone':{const p=S.projects[j];if(!p.done)UI.pOpen=j;if(p.done){S.cash.items=S.cash.items.filter(x=>x.id!==p.doneItem);p.done=false;delete p.doneItem;delete p.doneDate;delete p.doneAmt;go()}else{UI.pDoneJ=j;render()}return}
   case'pDoneNo':UI.pDoneJ=null;break;
   case'pDoneOk':{const p=S.projects[j],d=document.getElementById('pdd').value,a=num(document.getElementById('pda').value);if(!d||!(a>0)){alert('Scrivi data e importo.');return}const id=uid();S.cash.items.push({id,date:d,label:'Progetto: '+p.name,amount:a,kind:'out',projId:p.id});p.done=true;p.doneItem=id;p.doneDate=d;p.doneAmt=a;p.planDate='';UI.pDoneJ=null;go();return}
   case'pDel':if(confirm('Eliminare il progetto '+S.projects[j].name+'?')){S.projects.splice(j,1);UI.pOpen=null;go()}return;
-  case'addProj':{const c=num(pc.value);if(!pn.value.trim()||!c){alert('Scrivi nome e costo.');return}S.projects.push({id:uid(),name:pn.value.trim(),cost:c,useCash:ps.value==='cash',acc:ps.value==='cash'?'':ps.value,saved:0,done:false});go();return}
+  case'addProj':{const c=num(pc.value);if(!pn.value.trim()||!c){alert('Scrivi nome e costo.');return}S.projects.push({id:uid(),name:pn.value.trim(),cost:c,payWith:'ava1',planDate:pdt.value||'',done:false});go();return}
   case'dAcc':UI.dAcc=b.dataset.id;break;
   case'dGroup':UI.dGroup=b.dataset.g;break;
   case'demo':demoJournal(S.accounts[+b.dataset.i]);go();return;
