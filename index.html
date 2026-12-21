@@ -402,6 +402,7 @@ const destSel=(attrs,sel,acc)=>`<select ${attrs} title="${esc((DEST(acc).find(([
 
 /* i progetti non ricevono più prelievi diretti: restano solo queste funzioni di comodo */
 const pjWarn=()=>'',pAlloc=(accId,k,pid,g)=>({to:g,g,rest:0});
+function projInPlan(p){const a=S.accounts.find(a=>a.id===p.wdAcc);return!!(a&&p.wdKey&&num(a.withdrawals[p.wdKey])>0)}
 function projWdDel(p){const acc=S.accounts.find(a=>a.id===p.wdAcc);if(acc&&p.wdKey){const v=num(acc.withdrawals[p.wdKey])-num(p.wdAmt);if(v>0.005)acc.withdrawals[p.wdKey]=v;else{delete acc.withdrawals[p.wdKey];delete acc.wDest[p.wdKey]}}delete p.wdAcc;delete p.wdKey;delete p.wdAmt}
 function projState(p){return{L:[],real:0,all:0,rest:num(p.cost),fullK:null}}
 
@@ -449,8 +450,8 @@ function cashSim(){
   }
   if(until>add(t,730))until=add(t,730);
   for(const it of c.items){if(it.kind==='in'&&it.dest&&it.dest!=='cash')continue;addEv(it.date,{a:num(it.amount),l:it.kind==='in'?(it.cat||'Innesto')+(it.label?' · '+it.label:''):it.label,t:it.kind,src:it.kind==='in'?'inn':'item'})}
-  /* un progetto con la data "Vorrei farlo il" è una spesa del conto corrente in quel giorno */
-  for(const p of S.projects)if(!p.done&&p.planDate&&p.planDate>c.startDate&&num(p.cost)>0)addEv(p.planDate,{a:num(p.cost),l:'Progetto: '+p.name,t:'out',src:'proj',fixed:true,pid:p.id});
+  /* un progetto diventa una spesa del conto corrente solo se il suo prelievo è nel Piano: la data da sola è solo un'ipotesi */
+  for(const p of S.projects)if(!p.done&&projInPlan(p)&&p.planDate&&p.planDate>c.startDate&&num(p.cost)>0)addEv(p.planDate,{a:num(p.cost),l:'Progetto: '+p.name,t:'out',src:'proj',fixed:true,pid:p.id});
   if(S.tax.inCash)for(const y of taxYears())if(y.payA>0.005)addEv(y.payK,{a:y.payA,l:'Tasse prelievi '+y.y,t:'out',src:'tax',plan:!y.paidE});
   /* i progetti in coda ricevono l'avanzo solo per la parte non già coperta da innesti o prelievi destinati */
   const queue=[];
@@ -824,7 +825,7 @@ function pageCassa(){
     /* riepilogo mensile: solo totali; i progetti NON sono scalati, così decidi tu quando farli */
     const cu=num(c.cushion),t0=c.startDate>t?c.startDate:t;let m=add(t0,1).slice(0,7),out='';
     const owedM=taxOwedFn(S.tax,num(S.cash.delay)),TW=taxWithdrawals(),rate=num(S.tax.rate)/100,TAXACC=S.accounts.filter(a=>S.tax.accounts.includes(a.id));
-    const openP=S.projects.filter(p=>!p.done&&!p.planDate).map(p=>({p,rest:num(p.cost)})).filter(x=>x.rest>0.005);
+    const openP=S.projects.filter(p=>!p.done&&!projInPlan(p)).map(p=>({p,rest:num(p.cost)})).filter(x=>x.rest>0.005);
     const line=(l,v,cl,sg)=>`<div class="l"><span>${l}</span><span class="${cl||''}">${sg||''}${eur(v)}</span></div>`;
     for(let i=0;i<30&&m<=cs.until.slice(0,7);i++){
       const ds_=cs.days.filter(d=>d.k.slice(0,7)===m&&d.k>c.startDate&&d.k>t);
@@ -965,7 +966,7 @@ function projDetail(p,j,x){const t=today(),dd=k=>dl(k,{day:'numeric',month:'shor
    <p class="say">${esc(p.name)}: ${projSay(p,x)}</p>
    <div class="row" style="margin-top:6px">${!p.planDate&&x.possible?`<button class="b" data-act="pUse" data-j="${j}">Usa il ${dd(x.possible)}</button>`:''}${p.planDate&&!x.ok&&x.possible?`<button class="b" data-act="pUse" data-j="${j}">Sposta al ${dd(x.possible)}</button>`:''}
     ${x.inPlan?`<span class="note gain">✓ Prelievo di ${eur(num(p.wdAmt),0)} nel Piano di ${esc(acc.name)} il ${dd(p.wdKey)}${num(p.wdAmt)<x.g-0.5?` <span class="warnc">(ora ne servono ${eur(x.g,0)})</span>`:''}.</span>${x.moved?`<button class="b" data-act="pPlanMove" data-j="${j}">Sposta il prelievo al ${dd(x.wk)}</button>`:''}<button class="b sm danger" data-act="pPlanDel" data-j="${j}">Togli dal Piano</button>`:x.date&&x.wk?`<button class="b p" data-act="pPlanAdd" data-j="${j}">Metti il prelievo nel Piano (${eur(x.g,0)} il ${dd(x.wk)})</button>`:''}</div>
-   ${x.date&&!x.inPlan?`<p class="note" style="margin-top:6px">Il prelievo va nel Piano di ${esc(acc.name)} ${num(S.cash.delay)?`${num(S.cash.delay)} giorni prima`:'il giorno stesso'}, così i soldi arrivano sul conto in tempo. Se quel giorno c'è già un prelievo, lo somma.</p>`:''}
+   ${x.date&&!x.inPlan?`<p class="note" style="margin-top:6px">Il prelievo va nel Piano di ${esc(acc.name)} ${num(S.cash.delay)?`${num(S.cash.delay)} giorni prima`:'il giorno stesso'}, così i soldi arrivano sul conto in tempo. Se quel giorno c'è già un prelievo, lo somma. Finché non lo metti nel Piano, la data è solo un'ipotesi: il conto corrente non cambia.</p>`:''}
    ${p.legacyXfer?`<div class="alert" style="margin-top:10px">Prima questo progetto era segnato come <b>giroconto</b> verso ${esc((S.accounts.find(a=>a.id===p.legacyXfer)||{}).name||'un conto')}. Ora è una <b>spesa normale</b>. Se invece serviva davvero a spostare soldi tra due conti di trading, eliminalo e fai il giroconto nel Piano (destinazione "Giroconto").<div class="row" style="margin-top:8px"><button class="b sm" data-act="pLegacyOk" data-j="${j}">Ok, è una spesa</button></div></div>`:''}
    ${UI.pDoneJ===j?`<div class="card" style="margin:10px 0"><h3 style="margin-top:0">${esc(p.name)}: segna come fatto</h3><p class="note">L'app registra la spesa nel conto corrente e toglie il progetto dalla lista. Se poi lo riapri, la spesa viene tolta.</p>
      <div class="form"><label class="f">Quando l'hai pagato<input type="date" id="pdd" value="${p.planDate||t}"></label><label class="f">Quanto hai speso (€)<input id="pda" inputmode="decimal" value="${vin(num(p.cost))}"></label></div>
